@@ -224,7 +224,12 @@ export function QueuePage() {
                 <ToggleButton
                   key={list.key}
                   pressed={sending === list.key}
-                  onClick={() => update({ sending: list.key, status: undefined, queue: undefined })}
+                  onClick={() =>
+                    // "What did we send?" is about time, not one folder: Posted shows everything
+                    // sent for the company, newest first, and the folder note goes away with it.
+                    update({ sending: list.key, status: undefined, queue: undefined,
+                             ...(list.key === 'posted' ? { folder: '', run: undefined } : {}) })
+                  }
                 >
                   {list.label}
                   {sendingCounts && (

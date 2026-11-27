@@ -354,7 +354,7 @@ describe('approved documents (decision 70)', () => {
     )
     await user.click(within(sent).getByRole('button', { name: /^Posted/ }))
 
-    await waitFor(() => expect(router.state.location.search).toBe('?client=cafe-al-noor&sending=posted'))
+    await waitFor(() => expect(router.state.location.search).toBe('?client=cafe-al-noor&sending=posted&folder='))
     await waitFor(() => expect(queueCalls(api).at(-1)).toMatchObject({ sending: 'posted' }))
     expect(screen.queryByRole('group', { name: 'Category' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Queue overview' })).not.toBeInTheDocument()
@@ -364,6 +364,39 @@ describe('approved documents (decision 70)', () => {
     )  // prettier-ignore
     expect(failed).toHaveTextContent('Could not send')
     expect(failed).toHaveTextContent('made-up error')
+  })
+
+  it('shows everything sent for the company from Posted, even when one folder was shown', async () => {
+    const api = mockApi({
+      '/health/ready': READY, '/clients': CLIENTS, '/clients/cafe-al-noor/run-folders': FOLDERS,
+      '/clients/cafe-al-noor/accounting': XERO_STATUS, '/documents': SENT,
+    })  // prettier-ignore
+    const user = userEvent.setup()
+    const router = renderApp('/queue?client=cafe-al-noor&folder=October+2026%2F21')
+    expect(await screen.findByRole('note', { name: 'Folder shown' })).toHaveTextContent('Showing only October 2026/21')
+
+    await user.click(within(await screen.findByRole('group', { name: 'Sent' })).getByRole('button', { name: /^Posted/ }))
+
+    await waitFor(() => expect(queueCalls(api).at(-1)).toMatchObject({ sending: 'posted' }))
+    expect(queueCalls(api).at(-1)).not.toHaveProperty('folder')
+    expect(screen.queryByRole('note', { name: 'Folder shown' })).not.toBeInTheDocument()
+    expect(localStorage.getItem('clearbook.lastFolder.cafe-al-noor')).not.toBe('') // the review folder is kept
+    await user.click(within(screen.getByRole('group', { name: 'Sent' })).getByRole('button', { name: /^Could not send/ }))
+    expect(router.state.location.search).toContain('sending=failed')
+  })
+
+  it('keeps the folder for the other lists of approved documents', async () => {
+    const api = mockApi({
+      '/health/ready': READY, '/clients': CLIENTS, '/clients/cafe-al-noor/run-folders': FOLDERS,
+      '/clients/cafe-al-noor/accounting': XERO_STATUS, '/documents': SENT,
+    })  // prettier-ignore
+    const user = userEvent.setup()
+    renderApp('/queue?client=cafe-al-noor&folder=October+2026%2F21')
+
+    await user.click(within(await screen.findByRole('group', { name: 'Sent' })).getByRole('button', { name: /^Could not send/ }))
+
+    await waitFor(() => expect(queueCalls(api).at(-1)).toMatchObject({ sending: 'failed', folder: 'October 2026/21' }))
+    expect(screen.getByRole('note', { name: 'Folder shown' })).toBeInTheDocument()
   })
 
   const REASON = 'Not sent to Xero: bill 108 from this supplier is already in Xero (submitted)'
