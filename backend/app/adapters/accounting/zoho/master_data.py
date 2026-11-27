@@ -1,4 +1,4 @@
-"""Zoho Books master data in neutral records (decision 74): chart of accounts, taxes, vendors.
+"""Zoho Books master data in neutral records (decision 74): accounts, taxes, vendors, locations.
 
 - Accounts: Zoho's account code is optional (none in a new organisation); an account without one
   is referenced by its Zoho ID, which is never shown (`CODE_IS_REFERENCE`).
@@ -9,6 +9,9 @@
   group Zoho's "Paid Through" list shows them under (decision 89).
 - Taxes: one per rate, mapped by name and percentage. Zoho has no "no tax" rate: a line without
   VAT is sent without a tax, so a fixed `NO_VAT` code stands for it.
+- Locations are the outlets (decision 108). An organisation that never turned Locations on still
+  lists one, its primary ("Head Office"). If Zoho refuses the list (a plan without it), no outlets
+  are given and the ones already synced are left as they are.
 - Vendors: the list carries no TRN (only each vendor's own record does, one call each); the
   vendor is found by TRN when a bill is sent.
 """
@@ -24,9 +27,10 @@ from app.adapters.accounting.base import (
     ContactRecord,
     LedgerAccountRecord,
     MasterData,
+    OutletRecord,
     TaxRateRecord,
 )
-from app.adapters.accounting.zoho.client import ZohoClient
+from app.adapters.accounting.zoho.client import ZohoApiError, ZohoClient
 from app.domain.enums import AccountClass, TaxType
 
 NO_VAT = "NO_VAT"  # no tax on the line: Zoho is sent none
@@ -65,7 +69,28 @@ def fetch_master_data(zoho: ZohoClient, organisation_ref: str) -> MasterData:
         accounts=[_account(a) for a in accounts],
         tax_rates=[_tax_rate(t) for t in taxes] + [_no_vat()],
         contacts=[_contact(c) for c in vendors],
+        outlets=_outlets(zoho),
         organisation_ref=organisation_ref,
+    )
+
+
+def _outlets(zoho: ZohoClient) -> list[OutletRecord] | None:
+    try:
+        locations = zoho.get("locations").get("locations") or []
+    except ZohoApiError as exc:
+        if exc.temporary:  # access, limits, Zoho down: the whole sync waits, as for the rest
+            raise
+        return None
+    return [_outlet(location) for location in locations]
+
+
+def _outlet(location: dict[str, Any]) -> OutletRecord:
+    return OutletRecord(
+        external_id=str(location["location_id"]),
+        name=location.get("location_name") or str(location["location_id"]),
+        is_primary=bool(location.get("is_primary_location")),
+        is_active=bool(location.get("is_location_active", True)),
+        raw={"type": location.get("type"), "parent": location.get("parent_location_id") or None},
     )
 
 

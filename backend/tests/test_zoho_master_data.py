@@ -33,6 +33,14 @@ TAXES = [
     {"tax_id": "46003", "tax_name": "Group", "tax_percentage": 5, "tax_type": "tax_group"},
 ]
 VENDORS = [{"contact_id": "46100", "contact_name": "Al Shahama Supermarket", "status": "active"}]
+LOCATIONS = [  # as Zoho lists them (2026-11-27, Missan Test), address left out
+    {"location_id": "1579923000000095060", "location_name": "Head Office", "type": "general",
+     "is_location_active": True, "is_primary_location": True, "parent_location_id": ""},
+    {"location_id": "1579923000000223034", "location_name": "Marina", "type": "general",
+     "is_location_active": True, "is_primary_location": False, "parent_location_id": ""},
+    {"location_id": "1579923000000223099", "location_name": "Old Kiosk", "type": "general",
+     "is_location_active": False, "is_primary_location": False, "parent_location_id": ""},
+]  # fmt: skip
 
 
 class FakeZoho:
@@ -50,6 +58,8 @@ class FakeZoho:
             return ok({"taxes": TAXES})
         if path == "contacts":
             return ok({"contacts": VENDORS, "page_context": {"has_more_page": False}})
+        if path == "locations":
+            return ok({"locations": LOCATIONS})
         return httpx.Response(404, json={"code": 5, "message": "Invalid URL Passed"})
 
 
@@ -164,3 +174,37 @@ def test_the_accounts_an_expense_may_be_paid_through_carry_zohos_group() -> None
     assert [(a.name, a.raw[PAYS]) for a in accounts] == [
         (name, group) for name, _, _, group in PAYMENT_ACCOUNTS
     ]
+
+
+def test_zohos_locations_are_the_outlets() -> None:
+    data = books(FakeZoho()).fetch_master_data()
+
+    assert data.outlets is not None
+    assert [(o.external_id, o.name, o.is_primary, o.is_active) for o in data.outlets] == [
+        ("1579923000000095060", "Head Office", True, True),
+        ("1579923000000223034", "Marina", False, True),
+        ("1579923000000223099", "Old Kiosk", False, False),
+    ]
+
+
+def test_an_organisation_without_the_location_list_gives_no_outlets() -> None:
+    def no_locations(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/locations"):
+            return httpx.Response(404, json={"code": 5, "message": "Invalid URL Passed"})
+        return FakeZoho()(request)
+
+    data = books(no_locations).fetch_master_data()
+
+    assert data.outlets is None  # not an empty list: the synced outlets are left as they are
+    assert data.accounts  # the rest still comes in
+
+
+@pytest.mark.parametrize("status", [401, 429, 500])
+def test_a_temporary_refusal_of_the_locations_stops_the_whole_sync(status: int) -> None:
+    def refused(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/locations"):
+            return httpx.Response(status, json={"code": 57, "message": "Not now"})
+        return FakeZoho()(request)
+
+    with pytest.raises(AccountingSystemError):
+        books(refused).fetch_master_data()

@@ -7,7 +7,7 @@ from app.models.base import Base
 from app.models.client import Client
 from app.models.deletion import Deletion
 from app.models.document import Correction, Document, Extraction
-from app.models.master_data import Contact, LedgerAccount, TaxRate
+from app.models.master_data import Contact, LedgerAccount, Outlet, TaxRate
 from app.models.outbox import Outbox, OutboxStatus
 from app.models.run import Run, RunStatus
 from app.models.sharepoint_connection import SharePointConnection
@@ -27,6 +27,7 @@ __all__ = [
     "LedgerAccount",
     "Outbox",
     "OutboxStatus",
+    "Outlet",
     "Run",
     "RunStatus",
     "SharePointConnection",

@@ -12,7 +12,7 @@ import {
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
-import type { Client, PostingSummary, SendMode, SyncResult } from '@/api/client'
+import type { AccountingStatus, Client, PostingSummary, SendMode, SyncResult } from '@/api/client'
 import {
   useAccounting,
   useClients,
@@ -172,6 +172,7 @@ function ClientRow({ client }: { client: Client }) {
                   ? `${system}: ${status.data.organisation}${status.data.connected_at ? ` · since ${formatDateTime(status.data.connected_at)}` : ''}${synced ? ` · coding uses ${system} accounts` : ' · not synced yet'}`
                   : 'No accounting system connected (CSV master data, export file)'}
           </p>
+          {synced && <Outlets outlets={status.data?.outlets ?? []} />}
           <WhenSent client={client} system={system} admin={admin} />
           <OwnTrns client={client} admin={admin} />
           {connected && (
@@ -279,6 +280,18 @@ function ClientRow({ client }: { client: Client }) {
       {sync.isError && <ErrorAlert title="Not synced" error={sync.error} />}
       {sync.data && <SyncSummary result={sync.data} />}
     </li>
+  )
+}
+
+/** Decision 108: the branches or shops documents are recorded against, as the accounting system
+ * lists them (Zoho's Locations); its main one first. */
+function Outlets({ outlets }: { outlets: AccountingStatus['outlets'] }) {
+  if (outlets.length === 0) return null
+  return (
+    <p className="text-sm text-muted-foreground" aria-label="Outlets">
+      {plural(outlets.length, 'outlet')}:{' '}
+      {outlets.map((o) => (o.is_primary ? `${o.name} (main)` : o.name)).join(', ')}
+    </p>
   )
 }
 
@@ -613,6 +626,8 @@ function SyncSummary({ result }: { result: SyncResult }) {
       <p>
         Synced: {counted('accounts', result.accounts)}, {counted('VAT rates', result.tax_rates)},{' '}
         {counted('contacts', result.contacts)}
+        {result.outlets.created + result.outlets.updated + result.outlets.unchanged > 0 &&
+          `, ${counted('outlets', result.outlets)}`}
         {result.deactivated > 0 && `; ${result.deactivated} no longer there, now inactive`}.
       </p>
       <table className="w-full text-left">

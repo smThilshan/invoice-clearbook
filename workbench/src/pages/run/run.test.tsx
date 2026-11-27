@@ -51,7 +51,7 @@ const NOTHING_SENT = {
 }  // prettier-ignore
 /** Connected to Zoho Books and synced: ready to run (decision 79). */
 const SYNCED: AccountingStatus = {
-  providers: [XERO, ZOHO], configured: true, connected: true, needs_reconnect: false,
+  providers: [XERO, ZOHO], configured: true, connected: true, needs_reconnect: false, outlets: [],
   reconnect_reason: null, provider: 'ZOHO', provider_name: 'Zoho Books', organisation: 'Missan Trading',
   connected_at: '2026-11-01T08:00:00Z', bills_where: 'Purchases, Bills', master_data_from: 'ZOHO',
   accounts: 42, waiting: 0, posting: NOTHING_SENT, expenses_blocked: null,

@@ -132,6 +132,13 @@
             ],
             "title": "Organisation"
           },
+          "outlets": {
+            "items": {
+              "$ref": "#/components/schemas/OutletOut"
+            },
+            "title": "Outlets",
+            "type": "array"
+          },
           "posting": {
             "$ref": "#/components/schemas/PostingOut"
           },
@@ -195,6 +202,7 @@
           "expenses_where",
           "master_data_from",
           "accounts",
+          "outlets",
           "waiting",
           "posting"
         ],
@@ -2232,6 +2240,31 @@
         "title": "OpenRun",
         "type": "object"
       },
+      "OutletOut": {
+        "description": "A branch or shop documents are recorded against (decision 108).",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_primary": {
+            "title": "Is Primary",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "is_primary"
+        ],
+        "title": "OutletOut",
+        "type": "object"
+      },
       "PageTextOut": {
         "properties": {
           "height": {
@@ -3534,6 +3567,9 @@
             "title": "Deactivated",
             "type": "integer"
           },
+          "outlets": {
+            "$ref": "#/components/schemas/SyncCounts"
+          },
           "tax_mapping": {
             "items": {
               "$ref": "#/components/schemas/TaxMappingOut"
@@ -3549,6 +3585,7 @@
           "accounts",
           "tax_rates",
           "contacts",
+          "outlets",
           "deactivated",
           "tax_mapping"
         ],
@@ -4141,7 +4178,7 @@
     },
     "/clients/{client_id}/accounting/sync": {
       "post": {
-        "description": "Read accounts, tax rates and contacts from the connected accounting system. All or\nnothing; afterwards coding and checks use its master data. Every user may sync: it only\nreads from the system, and accountants need fresh accounts before a run (decision 71).",
+        "description": "Read accounts, tax rates, contacts and outlets from the connected accounting system. All or\nnothing; afterwards coding and checks use its master data. Every user may sync: it only\nreads from the system, and accountants need fresh accounts before a run (decision 71).",
         "operationId": "sync_accounting_clients__client_id__accounting_sync_post",
         "parameters": [
           {

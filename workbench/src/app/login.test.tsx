@@ -122,7 +122,7 @@ describe('login (decision 71)', () => {
   it('shows the accounting connection to an accountant without the admin buttons', async () => {
     const connected: AccountingStatus = {
       providers: [{ key: 'XERO', name: 'Xero', configured: true, connect_url: '/xero/connect' }],
-      configured: true, connected: true, needs_reconnect: false, reconnect_reason: null,
+      configured: true, connected: true, needs_reconnect: false, reconnect_reason: null, outlets: [],
       provider: 'XERO', provider_name: 'Xero', organisation: 'Made-up Org',
       connected_at: '2026-10-23T10:00:00Z', bills_where: 'Bills to pay, Awaiting approval',
       accounts: 0, master_data_from: 'XERO', waiting: 0,

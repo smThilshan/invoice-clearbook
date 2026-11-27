@@ -209,7 +209,7 @@ export interface paths {
         put?: never;
         /**
          * Sync Accounting
-         * @description Read accounts, tax rates and contacts from the connected accounting system. All or
+         * @description Read accounts, tax rates, contacts and outlets from the connected accounting system. All or
          *     nothing; afterwards coding and checks use its master data. Every user may sync: it only
          *     reads from the system, and accountants need fresh accounts before a run (decision 71).
          */
@@ -1208,6 +1208,8 @@ export interface components {
             needs_reconnect: boolean;
             /** Organisation */
             organisation: string | null;
+            /** Outlets */
+            outlets: components["schemas"]["OutletOut"][];
             posting: components["schemas"]["PostingOut"];
             provider: components["schemas"]["AccountingProvider"] | null;
             /** Provider Name */
@@ -1812,6 +1814,21 @@ export interface components {
             state: components["schemas"]["RunState"];
             status: components["schemas"]["RunStatus"];
         };
+        /**
+         * OutletOut
+         * @description A branch or shop documents are recorded against (decision 108).
+         */
+        OutletOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Primary */
+            is_primary: boolean;
+            /** Name */
+            name: string;
+        };
         /** PageTextOut */
         PageTextOut: {
             /** Height */
@@ -2266,6 +2283,7 @@ export interface components {
             contacts: components["schemas"]["SyncCounts"];
             /** Deactivated */
             deactivated: number;
+            outlets: components["schemas"]["SyncCounts"];
             /** Tax Mapping */
             tax_mapping: components["schemas"]["TaxMappingOut"][];
             tax_rates: components["schemas"]["SyncCounts"];

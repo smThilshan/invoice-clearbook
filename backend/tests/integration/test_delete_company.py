@@ -22,6 +22,7 @@ from app.models import (
     LedgerAccount,
     Outbox,
     OutboxStatus,
+    Outlet,
     Run,
     RunStatus,
     TaxRate,
@@ -72,6 +73,8 @@ def fill(session: Session, client_id: str) -> None:
                 code="INPUT", name="Standard"),
         Contact(client_id=client_id, provider=AccountingProvider.MANUAL, external_id="c1",
                 name="Made-up Supplier"),
+        Outlet(client_id=client_id, provider=AccountingProvider.ZOHO, external_id="o1",
+               name="Marina"),
     ])  # fmt: skip
     session.flush()
 
@@ -135,7 +138,8 @@ def test_every_table_with_company_rows_is_filled_here() -> None:
     """So the tests below prove every table is emptied: a new table must be filled in `fill`."""
     filled = sorted([
         "accounting_connections", "audit_log", "clients", "contacts", "corrections", "documents",
-        "extractions", "ledger_accounts", "outbox", "runs", "tax_rates", "vendor_mappings",
+        "extractions", "ledger_accounts", "outbox", "outlets", "runs", "tax_rates",
+        "vendor_mappings",
     ])  # fmt: skip
     assert filled == CLIENT_TABLES
 

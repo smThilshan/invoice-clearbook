@@ -1,4 +1,4 @@
-"""Master data from the client's accounting system: ledger accounts, tax rates, contacts.
+"""Master data from the client's accounting system: ledger accounts, tax rates, contacts, outlets.
 
 Neutral on purpose (decision 20): filled by whichever adapter the client uses (CSV import, Xero
 sync, ...) and read by coding, validation, vendor match and the Workbench, which never know the
@@ -61,6 +61,17 @@ class TaxRate(MasterDataRow, Base):
         UniqueConstraint("client_id", "provider", "external_id"),
         UniqueConstraint("client_id", "provider", "code"),
     )
+
+
+class Outlet(MasterDataRow, Base):
+    """A branch or shop documents are recorded against (decision 108): Zoho's Locations."""
+
+    __tablename__ = "outlets"
+
+    name: Mapped[str] = mapped_column(String(255))
+    is_primary: Mapped[bool] = mapped_column(default=False)
+
+    __table_args__ = (UniqueConstraint("client_id", "provider", "external_id"),)
 
 
 class Contact(MasterDataRow, Base):

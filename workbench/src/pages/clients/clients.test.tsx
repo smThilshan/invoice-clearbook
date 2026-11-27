@@ -16,14 +16,14 @@ const NOTHING: PostingSummary = {
 }  // prettier-ignore
 const XERO = { key: 'XERO' as const, name: 'Xero', configured: true, connect_url: '/xero/connect' }
 const NOT_CONNECTED: AccountingStatus = {
-  providers: [XERO], configured: true, connected: false, needs_reconnect: false,
+  providers: [XERO], configured: true, connected: false, needs_reconnect: false, outlets: [],
   reconnect_reason: null, provider: null, provider_name: null,
   organisation: null, connected_at: null, bills_where: null, accounts: 0, master_data_from: 'MANUAL',
   waiting: 0, posting: NOTHING, expenses_blocked: 'connect an accounting system first',
   expenses_reconnect: false, expenses_where: null,
 }  // prettier-ignore
 const CONNECTED: AccountingStatus = {
-  providers: [XERO], configured: true, connected: true, needs_reconnect: false,
+  providers: [XERO], configured: true, connected: true, needs_reconnect: false, outlets: [],
   reconnect_reason: null, provider: 'XERO', provider_name: 'Xero',
   organisation: 'Demo Company (Global)', connected_at: '2026-10-23T10:00:00Z',
   bills_where: 'Bills to pay, Awaiting approval', accounts: 0, master_data_from: 'MANUAL', waiting: 0,
@@ -40,6 +40,7 @@ const SYNCED: SyncResult = {
   accounts: { created: 2, updated: 0, unchanged: 0 },
   tax_rates: { created: 2, updated: 0, unchanged: 0 },
   contacts: { created: 1, updated: 0, unchanged: 0 },
+  outlets: { created: 0, updated: 0, unchanged: 0 },
   deactivated: 0,
   tax_mapping: [
     { code: 'INPUT', name: 'Standard Rated Expenses', tax_type: 'STANDARD_5' },
@@ -264,6 +265,34 @@ describe('clients', () => {
     expect(result).toHaveTextContent('2 accounts (2 new, 0 changed)')
     expect(within(result).getByRole('row', { name: 'Standard Rated Expenses Standard 5%' })).toBeInTheDocument()
     expect(result).toHaveTextContent('1 other rate(s) are for sales or not matched')
+  })
+
+  it('lists the outlets synced from Zoho Books, the main one first', async () => {
+    const zoho: AccountingStatus = {
+      ...CONNECTED, provider: 'ZOHO', provider_name: 'Zoho Books', master_data_from: 'ZOHO',
+      outlets: [
+        { id: 'o-1', name: 'Head Office', is_primary: true },
+        { id: 'o-2', name: 'Al Catraz', is_primary: false },
+        { id: 'o-3', name: 'Marina', is_primary: false },
+      ],
+    }  // prettier-ignore
+    mockApi({ '/health/ready': READY, '/clients': CLIENTS.slice(0, 1),
+              '/clients/cafe-al-noor/accounting': zoho })  // prettier-ignore
+    renderApp('/clients')
+
+    const row = await screen.findByRole('listitem', { name: 'Cafe Al Noor' })
+    expect(await within(row).findByLabelText('Outlets')).toHaveTextContent(
+      '3 outlets: Head Office (main), Al Catraz, Marina',
+    )
+  })
+
+  it('shows no outlets line for a company without outlets', async () => {
+    backend()
+    renderApp('/clients')
+
+    const row = await screen.findByRole('listitem', { name: 'Cafe Al Noor' })
+    await within(row).findByText(/coding uses|not synced yet/)
+    expect(within(row).queryByLabelText('Outlets')).not.toBeInTheDocument()
   })
 
   it('sends nothing from here: approved documents waiting for Send link to their list', async () => {

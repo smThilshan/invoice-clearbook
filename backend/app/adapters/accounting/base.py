@@ -59,6 +59,18 @@ class ContactRecord:
 
 
 @dataclass(frozen=True, slots=True)
+class OutletRecord:
+    """A branch or shop of the business that documents are recorded against (decision 108):
+    Zoho's Locations. A business without branches has one (its primary)."""
+
+    external_id: str
+    name: str
+    is_primary: bool = False
+    is_active: bool = True
+    raw: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
 class MasterData:
     """None = not supplied, leave existing rows alone. An empty list = supplied with no rows."""
 
@@ -68,6 +80,8 @@ class MasterData:
     # The provider's short reference for the organisation, for links into its own screens
     # (decision 70); None = not known, links open whichever organisation is signed in.
     organisation_ref: str | None = None
+    # None: the system has no outlets, or did not say (an outlet is never made inactive then).
+    outlets: Sequence[OutletRecord] | None = None
 
 
 class MasterDataError(Exception):

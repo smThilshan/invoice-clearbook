@@ -28,6 +28,7 @@ from app.models import (
     Extraction,
     LedgerAccount,
     Outbox,
+    Outlet,
     Run,
     TaxRate,
     VendorMapping,
@@ -48,6 +49,7 @@ COMPANY_TABLES: tuple[type[Base], ...] = (
     Contact,
     LedgerAccount,
     TaxRate,
+    Outlet,
     AccountingConnection,
     Client,
 )

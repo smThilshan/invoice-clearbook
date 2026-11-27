@@ -1,4 +1,4 @@
-"""Import master data (accounts, tax rates, contacts) from any accounting adapter.
+"""Import master data (accounts, tax rates, contacts, outlets) from any accounting adapter.
 
 Runs inside the caller's transaction: either everything is applied or nothing is. Rows are
 matched by (client, provider, external_id) and updated in place, so re-running an import is
@@ -18,10 +18,11 @@ from app.adapters.accounting.base import (
     LedgerAccountRecord,
     MasterData,
     MasterDataError,
+    OutletRecord,
     TaxRateRecord,
 )
 from app.domain.enums import AccountingProvider
-from app.models import Contact, LedgerAccount, TaxRate
+from app.models import Contact, LedgerAccount, Outlet, TaxRate
 from app.models.master_data import MasterDataRow
 
 
@@ -39,6 +40,7 @@ class ImportReport:
     accounts: Counts | None
     tax_rates: Counts | None
     contacts: Counts | None
+    outlets: Counts | None = None
 
 
 def import_master_data(
@@ -52,6 +54,7 @@ def import_master_data(
         accounts=_upsert(session, LedgerAccount, client_id, provider, data.accounts, _account),
         tax_rates=_upsert(session, TaxRate, client_id, provider, data.tax_rates, _tax_rate),
         contacts=_upsert(session, Contact, client_id, provider, data.contacts, _contact),
+        outlets=_upsert(session, Outlet, client_id, provider, data.outlets, _outlet),
     )
     session.flush()
     return report
@@ -78,7 +81,10 @@ def _check_default_tax_codes(
         raise MasterDataError(problems)
 
 
-def _upsert[Row: MasterDataRow, Rec: (LedgerAccountRecord, TaxRateRecord, ContactRecord)](
+def _upsert[
+    Row: MasterDataRow,
+    Rec: (LedgerAccountRecord, TaxRateRecord, ContactRecord, OutletRecord),
+](
     session: Session,
     model: type[Row],
     client_id: str,
@@ -144,6 +150,15 @@ def _contact(record: ContactRecord) -> Mapping[str, Any]:
         "name": record.name,
         "tax_number": record.tax_number,
         "is_supplier": record.is_supplier,
+        "is_active": record.is_active,
+        "raw": dict(record.raw),
+    }
+
+
+def _outlet(record: OutletRecord) -> Mapping[str, Any]:
+    return {
+        "name": record.name,
+        "is_primary": record.is_primary,
         "is_active": record.is_active,
         "raw": dict(record.raw),
     }

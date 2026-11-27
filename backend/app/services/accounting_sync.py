@@ -1,8 +1,9 @@
 """Sync a connected client's master data from its accounting system (task 5.4, decision 43).
 
-One transaction: the provider's accounts, tax rates and contacts are imported (decision 20),
-rows that are gone from it are marked inactive (never deleted: past coding still names them),
-and the client switches to that master data for coding and checks. Any failure changes nothing.
+One transaction: the provider's accounts, tax rates, contacts and outlets are imported
+(decision 20), rows that are gone from it are marked inactive (never deleted: past coding still
+names them), and the client switches to that master data for coding and checks. Any failure
+changes nothing.
 """
 
 from dataclasses import dataclass
@@ -14,7 +15,7 @@ from app.adapters.accounting.base import AccountingSystemError, MasterData
 from app.adapters.accounting.registry import Registry
 from app.core.config import Settings
 from app.domain.enums import AccountingProvider, TaxType
-from app.models import Client, Contact, LedgerAccount, TaxRate
+from app.models import Client, Contact, LedgerAccount, Outlet, TaxRate
 from app.models.master_data import MasterDataRow
 from app.services.accounting_connections import (
     AccountingConnectionError,
@@ -36,6 +37,7 @@ class SyncReport:
     accounts: Counts
     tax_rates: Counts
     contacts: Counts
+    outlets: Counts  # all zero: the system has no outlets
     deactivated: int  # rows no longer in the accounting system
     tax_mapping: list[TaxMapping]  # active rates, as matched to our VAT types
 
@@ -60,15 +62,16 @@ def sync(session: Session, settings: Settings, registry: Registry, client: Clien
 
     source = _Fetched(provider, data)
     report = import_master_data(session, client_id=client.client_id, source=source)
+    present: list[tuple[type[MasterDataRow], set[str]]] = [
+        (LedgerAccount, {r.external_id for r in data.accounts or []}),
+        (TaxRate, {r.external_id for r in data.tax_rates or []}),
+        (Contact, {r.external_id for r in data.contacts or []}),
+    ]
+    if data.outlets is not None:  # never all made inactive by a list the system did not give
+        present.append((Outlet, {r.external_id for r in data.outlets}))
     deactivated = sum(
-        _deactivate_missing(
-            session, model, client.client_id, provider, {r.external_id for r in records}
-        )
-        for model, records in (
-            (LedgerAccount, data.accounts or []),
-            (TaxRate, data.tax_rates or []),
-            (Contact, data.contacts or []),
-        )
+        _deactivate_missing(session, model, client.client_id, provider, ids)
+        for model, ids in present
     )
     client.accounting_provider = provider
     connection.org_ref = data.organisation_ref or connection.org_ref
@@ -77,6 +80,7 @@ def sync(session: Session, settings: Settings, registry: Registry, client: Clien
         accounts=report.accounts or Counts(),
         tax_rates=report.tax_rates or Counts(),
         contacts=report.contacts or Counts(),
+        outlets=report.outlets or Counts(),
         deactivated=deactivated,
         tax_mapping=[
             TaxMapping(r.code, r.name, r.tax_type) for r in data.tax_rates or [] if r.is_active

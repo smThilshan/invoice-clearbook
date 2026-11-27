@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.adapters.accounting.registry import PROVIDERS, Registry
@@ -16,6 +17,7 @@ from app.adapters.accounting.zoho.auth import ZohoAuth
 from app.adapters.accounting.zoho.books import ZohoBooks
 from app.core.config import Settings
 from app.domain.enums import AccountingProvider
+from app.models import Outlet
 from app.services import accounting_connections as connections
 from tests.integration.factories import CLIENT, make_client
 from tests.integration.test_xero_connection import SETTINGS as XERO_SETTINGS
@@ -39,6 +41,7 @@ class FakeZoho:
         self.requests: list[httpx.Request] = []
         self.revoked: list[str] = []
         self.organisations = [{"organization_id": "905001", "name": "Missan Test"}]
+        self.locations: list[dict[str, object]] | None = None  # None: Zoho refuses the list
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.hosts.append(request.url.host)
@@ -74,6 +77,8 @@ class FakeZoho:
             return httpx.Response(200, json={"code": 0, "contacts": [
                 {"contact_id": "46100", "contact_name": "Al Shahama Supermarket"},
             ]})  # fmt: skip
+        if request.url.path == "/books/v3/locations" and self.locations is not None:
+            return httpx.Response(200, json={"code": 0, "locations": self.locations})
         return httpx.Response(404)
 
 
@@ -188,6 +193,64 @@ def test_sync_brings_in_accounts_without_numbers_by_name(api: TestClient, zoho: 
         "STANDARD_5": "46001",
         "NONE": "NO_VAT",
     }
+
+
+def location(
+    id_: str, name: str, *, primary: bool = False, active: bool = True
+) -> dict[str, object]:
+    return {"location_id": id_, "location_name": name, "type": "general",
+            "is_primary_location": primary, "is_location_active": active}  # fmt: skip
+
+
+def test_sync_brings_in_the_outlets_and_the_company_lists_its_active_ones(
+    api: TestClient, zoho: FakeZoho
+) -> None:
+    zoho.locations = [
+        location("700", "Marina"), location("701", "Head Office", primary=True),
+        location("702", "Al Catraz"), location("703", "Closed Kiosk", active=False),
+    ]  # fmt: skip
+    sign_in(api)
+
+    synced = api.post(f"/clients/{CLIENT}/accounting/sync").json()
+    status = api.get(f"/clients/{CLIENT}/accounting").json()
+
+    assert synced["outlets"] == {"created": 4, "updated": 0, "unchanged": 0}
+    assert [(o["name"], o["is_primary"]) for o in status["outlets"]] == [
+        ("Head Office", True),  # primary first, then by name
+        ("Al Catraz", False),
+        ("Marina", False),
+    ]
+
+
+def test_an_outlet_gone_from_zoho_is_made_inactive_never_deleted(
+    api: TestClient, session: Session, zoho: FakeZoho
+) -> None:
+    zoho.locations = [location("701", "Head Office", primary=True), location("700", "Marina")]
+    sign_in(api)
+    api.post(f"/clients/{CLIENT}/accounting/sync")
+    zoho.locations = [location("701", "Head Office", primary=True)]
+
+    synced = api.post(f"/clients/{CLIENT}/accounting/sync").json()
+    status = api.get(f"/clients/{CLIENT}/accounting").json()
+
+    assert synced["deactivated"] == 1
+    assert [o["name"] for o in status["outlets"]] == ["Head Office"]
+    assert session.scalar(select(func.count()).select_from(Outlet)) == 2  # kept, inactive
+
+
+def test_a_refused_outlet_list_leaves_the_synced_outlets_as_they_are(
+    api: TestClient, zoho: FakeZoho
+) -> None:
+    zoho.locations = [location("701", "Head Office", primary=True), location("700", "Marina")]
+    sign_in(api)
+    api.post(f"/clients/{CLIENT}/accounting/sync")
+    zoho.locations = None  # Zoho answers 404 for the list
+
+    synced = api.post(f"/clients/{CLIENT}/accounting/sync")
+    status = api.get(f"/clients/{CLIENT}/accounting").json()
+
+    assert synced.status_code == 200, synced.text  # accounts, VAT and suppliers still synced
+    assert (synced.json()["deactivated"], len(status["outlets"])) == (0, 2)
 
 
 def test_expenses_are_sent_as_expenses_paid_through_a_synced_account(

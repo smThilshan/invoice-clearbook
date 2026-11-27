@@ -26,7 +26,7 @@ from app.api.auth import UserDep, require_admin
 from app.core.config import Settings, get_settings
 from app.core.db import get_session
 from app.domain.enums import AccountingProvider, ExpensesSentAs, TaxType
-from app.models import Client, LedgerAccount
+from app.models import Client, LedgerAccount, Outlet
 from app.services import approval, posting
 from app.services.accounting_connections import (
     AccountingConnectionError,
@@ -83,6 +83,14 @@ class PostingOut(BaseModel):
     held: int  # approved, waiting for someone to press Send (decision 98)
 
 
+class OutletOut(BaseModel):
+    """A branch or shop documents are recorded against (decision 108)."""
+
+    id: uuid.UUID
+    name: str
+    is_primary: bool
+
+
 class AccountingStatus(BaseModel):
     providers: list[ProviderOut]  # what this client could be connected to
     configured: bool  # at least one provider has its app keys in .env
@@ -100,6 +108,7 @@ class AccountingStatus(BaseModel):
     expenses_where: str | None
     master_data_from: str  # the provider once synced, else "MANUAL" (CSV import)
     accounts: int  # active accounts coding can use, from `master_data_from` (decision 79)
+    outlets: list[OutletOut]  # active, from `master_data_from`, primary first (decision 108)
     waiting: int  # approved documents not posted yet
     posting: PostingOut
 
@@ -120,6 +129,7 @@ class SyncOut(BaseModel):
     accounts: SyncCounts
     tax_rates: SyncCounts
     contacts: SyncCounts
+    outlets: SyncCounts
     deactivated: int
     tax_mapping: list[TaxMappingOut]
 
@@ -237,6 +247,18 @@ def accounting_status(
             )
         )
         or 0,
+        outlets=[
+            OutletOut(id=o.id, name=o.name, is_primary=o.is_primary)
+            for o in session.scalars(
+                select(Outlet)
+                .where(
+                    Outlet.client_id == client_id,
+                    Outlet.provider == client.accounting_provider,
+                    Outlet.is_active.is_(True),
+                )
+                .order_by(Outlet.is_primary.desc(), Outlet.name)
+            )
+        ],
         waiting=posting.waiting(session, client_id),
         posting=PostingOut(**asdict(posting.summary(session, client_id))),
     )
@@ -256,7 +278,7 @@ def disconnect_accounting(
 def sync_accounting(
     client_id: str, session: SessionDep, settings: SettingsDep, registry: RegistryDep
 ) -> SyncOut:
-    """Read accounts, tax rates and contacts from the connected accounting system. All or
+    """Read accounts, tax rates, contacts and outlets from the connected accounting system. All or
     nothing; afterwards coding and checks use its master data. Every user may sync: it only
     reads from the system, and accountants need fresh accounts before a run (decision 71)."""
     client = _found(session, client_id)
@@ -275,6 +297,7 @@ def sync_accounting(
         accounts=_counts(report.accounts),
         tax_rates=_counts(report.tax_rates),
         contacts=_counts(report.contacts),
+        outlets=_counts(report.outlets),
         deactivated=report.deactivated,
         tax_mapping=[
             TaxMappingOut(code=m.code, name=m.name, tax_type=m.tax_type) for m in report.tax_mapping
