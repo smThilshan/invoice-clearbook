@@ -26,6 +26,8 @@ export type DeletionPreview = Schemas['DeletionPreviewOut']
 export type CompanyDeleted = Schemas['CompanyDeleted']
 export type AccountingStatus = Schemas['AccountingStatus']
 export type SyncResult = Schemas['SyncOut']
+export type HeldSignIn = Schemas['HeldSignIn']
+export type ChosenOrganisation = Schemas['ChosenOut']
 export type PostingSummary = Schemas['PostingOut']
 export type SharePointStatus = Schemas['SharePointStatus']
 export type SharePointSite = Schemas['SiteOut']
@@ -156,6 +158,15 @@ export const api = {
     request<AccountingStatus>(`/clients/${encodeURIComponent(clientId)}/accounting`),
   disconnectAccounting: (clientId: string) =>
     sendJson<AccountingStatus>('POST', `/clients/${encodeURIComponent(clientId)}/accounting/disconnect`, {}),
+  /** Decision 110: a sign-in whose login opens several organisations, waiting for a choice. */
+  heldSignIn: (reference: string) =>
+    request<HeldSignIn>(`/accounting/sign-ins/${encodeURIComponent(reference)}`),
+  chooseOrganisation: (reference: string, organisationId: string) =>
+    sendJson<ChosenOrganisation>('POST', `/accounting/sign-ins/${encodeURIComponent(reference)}/choose`, {
+      organisation_id: organisationId,
+    }),
+  cancelSignIn: (reference: string) =>
+    sendNoContent('DELETE', `/accounting/sign-ins/${encodeURIComponent(reference)}`),
   /** Read accounts, VAT rates and suppliers from the connected accounting system (task 5.4). */
   syncAccounting: (clientId: string) =>
     sendJson<SyncResult>('POST', `/clients/${encodeURIComponent(clientId)}/accounting/sync`, {}),

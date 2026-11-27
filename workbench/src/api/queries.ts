@@ -189,6 +189,31 @@ export function useDisconnectAccounting() {
   })
 }
 
+/** Decision 110: the organisations a held sign-in opens; asked once (it is used up). */
+export function useHeldSignIn(reference: string) {
+  return useQuery({
+    queryKey: ['held-sign-in', reference],
+    queryFn: () => api.heldSignIn(reference),
+    retry: false,
+    staleTime: Infinity,
+  })
+}
+
+/** Connect the held sign-in's client to the organisation chosen. */
+export function useChooseOrganisation() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ reference, organisationId }: { reference: string; organisationId: string }) =>
+      api.chooseOrganisation(reference, organisationId),
+    onSuccess: (chosen) => void client.invalidateQueries({ queryKey: ['accounting', chosen.client_id] }),
+  })
+}
+
+/** Throw the held sign-in away; its access is revoked in the accounting system. */
+export function useCancelSignIn() {
+  return useMutation({ mutationFn: (reference: string) => api.cancelSignIn(reference) })
+}
+
 /** Send (decision 98): the chosen approved documents go; the lists and counts follow. */
 export function useSendApproved() {
   const client = useQueryClient()

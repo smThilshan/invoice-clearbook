@@ -7,6 +7,9 @@ the access working, disconnect. Any provider in the registry; its own calls stay
 - Tokens are encrypted with settings.token_key before they reach the database.
 - An access token is renewed shortly before it expires, under a row lock so two workers cannot
   renew the same refresh token at once.
+- A login that opens several organisations is never guessed (decision 110): the sign-in is held,
+  encrypted, for minutes (`PendingSignIn`), and an admin chooses one of the organisations the
+  provider listed, or cancels (its access is then revoked there).
 """
 
 import hmac
@@ -22,11 +25,12 @@ from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.adapters.accounting.base import AccessRevoked, ConnectorError, Tokens
+from app.adapters.accounting.base import AccessRevoked, ConnectorError, Organisation, Tokens
 from app.adapters.accounting.registry import ProviderEntry, Registry, by_slug
 from app.core import token_crypto
 from app.core.config import Settings
-from app.models import AccountingConnection, Client
+from app.domain.enums import AccountingProvider
+from app.models import AccountingConnection, Client, PendingSignIn
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +38,7 @@ STATE_SECONDS = 600  # a sign-in must be finished within 10 minutes
 # Workbench pages a sign-in may return to (decision 79): never an address from the request.
 BACK_PAGES = ("clients", "run")
 RENEW_BEFORE = timedelta(minutes=2)
+CHOICE_SECONDS = 600  # an organisation must be chosen within 10 minutes of the sign-in
 
 
 class AccountingConnectionError(Exception):
@@ -51,6 +56,15 @@ class Connected:
     organisation: str
     provider_name: str
     back: str  # the Workbench page the sign-in was started from
+
+
+@dataclass(frozen=True, slots=True)
+class ChoiceNeeded:
+    """The login opens several organisations: an admin chooses this client's (decision 110)."""
+
+    client_id: str
+    reference: str  # what the Workbench names the held sign-in by
+    back: str
 
 
 def start(settings: Settings, entry: ProviderEntry, client: Client, back: str = "clients") -> str:
@@ -71,9 +85,11 @@ def finish(
     state: str,
     code: str,
     returned: Mapping[str, str] | None = None,
-) -> Connected:
+) -> Connected | ChoiceNeeded:
     """The provider sent the user back (`returned`: everything it sent): exchange the code, pick
-    the organisation they approved and store the connection. The caller commits."""
+    the organisation they approved and store the connection; when the login opens several and
+    the provider does not say which was meant, hold the sign-in for a choice. The caller
+    commits."""
     client_id, slug, back = _from_state(settings, state)
     entry = by_slug(registry, slug)
     if entry is None:
@@ -94,14 +110,153 @@ def finish(
         raise AccountingConnectionError(
             f"no {entry.name} organisation was approved: choose one when signing in"
         )
-    if not approved and len(organisations) > 1:  # never guess which company this client is
-        raise AccountingConnectionError(
-            f"this {entry.name} login opens {len(organisations)} organisations; choosing one "
-            "is not available yet: sign in with a login that opens only this organization or "
-            "business's"
-        )
-    organisation = (approved or organisations)[0]
+    candidates = approved or organisations
+    if len(candidates) > 1:  # never guess which company this client is
+        return _hold(session, settings, registry, entry, client_id, back, tokens, candidates)
+    _connect(session, settings, entry, client_id, candidates[0], tokens)
+    return Connected(client_id, candidates[0].name, entry.name, back)
 
+
+def held(session: Session, settings: Settings, registry: Registry, reference: str) -> PendingSignIn:
+    """The sign-in held for a choice; refused when unknown, used or too old."""
+    _purge_expired(session, settings, registry)
+    pending = session.scalars(
+        select(PendingSignIn).where(PendingSignIn.reference == reference).with_for_update()
+    ).first()
+    if pending is None:
+        raise AccountingConnectionError(
+            "this sign-in is no longer waiting (used, cancelled or too old): connect again"
+        )
+    return pending
+
+
+def choose(
+    session: Session, settings: Settings, registry: Registry, reference: str, organisation_id: str
+) -> Connected:
+    """Connect the held sign-in's client to one of the organisations its login opens; the held
+    sign-in is used up. The caller commits."""
+    pending = held(session, settings, registry, reference)
+    listed = [_organisation(o) for o in pending.organisations]
+    organisation = next((o for o in listed if o.organisation_id == organisation_id), None)
+    if organisation is None:
+        raise AccountingConnectionError("choose one of the organisations this sign-in opens")
+    entry = registry[pending.provider]
+    cipher = _cipher(settings)
+    tokens = Tokens(
+        access_token=_decrypt(cipher, pending.access_token),
+        refresh_token=_decrypt(cipher, pending.refresh_token),
+        expires_at=pending.token_expires_at,
+        scopes=pending.scopes,
+        approval_id=None,
+        region=pending.region,
+    )
+    _connect(session, settings, entry, pending.client_id, organisation, tokens)
+    session.delete(pending)
+    session.flush()
+    return Connected(pending.client_id, organisation.name, entry.name, pending.back)
+
+
+def cancel(session: Session, settings: Settings, registry: Registry, reference: str) -> str:
+    """Throw the held sign-in away and revoke its access in the provider; the client it was for.
+    The caller commits."""
+    pending = held(session, settings, registry, reference)
+    _forget(session, settings, registry, pending)
+    return pending.client_id
+
+
+def connected_elsewhere(
+    session: Session, provider: AccountingProvider, client_id: str
+) -> dict[str, list[str]]:
+    """Organisation ID -> the names of the other clients already connected to it."""
+    rows = session.execute(
+        select(AccountingConnection.tenant_id, Client.name)
+        .join(Client, Client.client_id == AccountingConnection.client_id)
+        .where(
+            AccountingConnection.provider == provider,
+            AccountingConnection.client_id != client_id,
+        )
+        .order_by(Client.name)
+    ).all()
+    found: dict[str, list[str]] = {}
+    for tenant_id, name in rows:
+        found.setdefault(tenant_id, []).append(name)
+    return found
+
+
+def _hold(
+    session: Session,
+    settings: Settings,
+    registry: Registry,
+    entry: ProviderEntry,
+    client_id: str,
+    back: str,
+    tokens: Tokens,
+    organisations: list[Organisation],
+) -> ChoiceNeeded:
+    _purge_expired(session, settings, registry)
+    cipher = _cipher(settings)
+    reference = secrets.token_urlsafe(32)
+    session.add(PendingSignIn(
+        client_id=client_id,
+        reference=reference,
+        provider=entry.provider,
+        region=tokens.region,
+        access_token=cipher.encrypt(tokens.access_token.encode()).decode(),
+        refresh_token=cipher.encrypt(tokens.refresh_token.encode()).decode(),
+        token_expires_at=tokens.expires_at,
+        scopes=tokens.scopes,
+        organisations=[{"organisation_id": o.organisation_id, "name": o.name,
+                        "connection_id": o.connection_id} for o in organisations],
+        back=back,
+        expires_at=datetime.now(UTC) + timedelta(seconds=CHOICE_SECONDS),
+    ))  # fmt: skip
+    session.flush()
+    return ChoiceNeeded(client_id, reference, back)
+
+
+def _purge_expired(session: Session, settings: Settings, registry: Registry) -> None:
+    """Held sign-ins nobody chose in time: removed, their access revoked in the provider."""
+    expired = session.scalars(
+        select(PendingSignIn)
+        .where(PendingSignIn.expires_at < datetime.now(UTC))
+        .with_for_update(skip_locked=True)
+    ).all()
+    for pending in expired:
+        _forget(session, settings, registry, pending)
+
+
+def _forget(
+    session: Session, settings: Settings, registry: Registry, pending: PendingSignIn
+) -> None:
+    entry = registry.get(pending.provider)
+    if entry is not None:
+        # Already revoked or unreachable: removing it here is what matters.
+        with suppress(AccountingConnectionError, ConnectorError):
+            cipher = _cipher(settings)
+            entry.connector(settings).disconnect(
+                _decrypt(cipher, pending.access_token),
+                None,
+                refresh_token=_decrypt(cipher, pending.refresh_token),
+                region=pending.region,
+            )
+    session.delete(pending)
+    session.flush()
+
+
+def _organisation(listed: Mapping[str, str | None]) -> Organisation:
+    return Organisation(
+        listed.get("connection_id"), str(listed["organisation_id"]), listed.get("name") or "", None
+    )
+
+
+def _connect(
+    session: Session,
+    settings: Settings,
+    entry: ProviderEntry,
+    client_id: str,
+    organisation: Organisation,
+    tokens: Tokens,
+) -> None:
     # One accounting system per client: connecting another replaces the old connection.
     for old in _connections(session, client_id):
         if old.provider is not entry.provider:
@@ -115,7 +270,6 @@ def finish(
     _store(settings, connection, tokens)
     session.add(connection)
     session.flush()
-    return Connected(client_id, organisation.name, entry.name, back)
 
 
 def return_page(settings: Settings, state: str) -> str:

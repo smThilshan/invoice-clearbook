@@ -354,6 +354,44 @@
         "title": "ChargeOut",
         "type": "object"
       },
+      "ChooseBody": {
+        "properties": {
+          "organisation_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Organisation Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "organisation_id"
+        ],
+        "title": "ChooseBody",
+        "type": "object"
+      },
+      "ChosenOut": {
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "organisation": {
+            "title": "Organisation",
+            "type": "string"
+          },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "organisation",
+          "provider_name"
+        ],
+        "title": "ChosenOut",
+        "type": "object"
+      },
       "ClientCreate": {
         "properties": {
           "name": {
@@ -1387,6 +1425,44 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HeldSignIn": {
+        "description": "A sign-in whose login opens several organisations (decision 110).",
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_name": {
+            "title": "Client Name",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "organisations": {
+            "items": {
+              "$ref": "#/components/schemas/OrganisationChoice"
+            },
+            "title": "Organisations",
+            "type": "array"
+          },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "client_name",
+          "provider_name",
+          "organisations",
+          "expires_at"
+        ],
+        "title": "HeldSignIn",
+        "type": "object"
+      },
       "ImportCounts": {
         "properties": {
           "created": {
@@ -2280,6 +2356,32 @@
           "settled"
         ],
         "title": "OpenRun",
+        "type": "object"
+      },
+      "OrganisationChoice": {
+        "properties": {
+          "connected_to": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Connected To",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "organisation_id": {
+            "title": "Organisation Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "organisation_id",
+          "name",
+          "connected_to"
+        ],
+        "title": "OrganisationChoice",
         "type": "object"
       },
       "OutletOption": {
@@ -3881,6 +3983,136 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/accounting/sign-ins/{reference}": {
+      "delete": {
+        "description": "Throw the held sign-in away; its access is revoked in the accounting system.",
+        "operationId": "cancel_sign_in_accounting_sign_ins__reference__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reference",
+            "required": true,
+            "schema": {
+              "title": "Reference",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Sign In",
+        "tags": [
+          "accounting system"
+        ]
+      },
+      "get": {
+        "description": "The organisations a held sign-in's login opens, to choose the client's from.",
+        "operationId": "held_sign_in_accounting_sign_ins__reference__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reference",
+            "required": true,
+            "schema": {
+              "title": "Reference",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeldSignIn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Held Sign In",
+        "tags": [
+          "accounting system"
+        ]
+      }
+    },
+    "/accounting/sign-ins/{reference}/choose": {
+      "post": {
+        "description": "Connect the client to the organisation chosen; the held sign-in is used up.",
+        "operationId": "choose_organisation_accounting_sign_ins__reference__choose_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reference",
+            "required": true,
+            "schema": {
+              "title": "Reference",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChooseBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChosenOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose Organisation",
+        "tags": [
+          "accounting system"
+        ]
+      }
+    },
     "/auth/login": {
       "post": {
         "description": "401 for a wrong email or password (never which), 429 while locked.",

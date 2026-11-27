@@ -9,6 +9,7 @@ to the Workbench with the outcome. No login yet: the API listens on localhost on
 import logging
 import uuid
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated, Literal
@@ -30,9 +31,14 @@ from app.models import Client, LedgerAccount, Outlet
 from app.services import approval, posting
 from app.services.accounting_connections import (
     AccountingConnectionError,
+    ChoiceNeeded,
+    cancel,
+    choose,
+    connected_elsewhere,
     connection_of,
     disconnect,
     finish,
+    held,
     return_page,
     start,
 )
@@ -192,10 +198,10 @@ def callback(
     except AccountingConnectionError as exc:
         session.rollback()
         return _back(settings, back, error=str(exc))
-    try:
-        enqueue(connected.client_id)
-    except Exception:  # connected and saved: "Send waiting bills" or the worker's start sends them
-        logger.warning("client %s: could not ask the worker to send now", connected.client_id)
+    if isinstance(connected, ChoiceNeeded):  # decision 110: an admin chooses the organisation
+        return _back(settings, connected.back, client=connected.client_id,
+                     choose=connected.reference)  # fmt: skip
+    _send_waiting(connected.client_id, enqueue)
     return _back(
         settings,
         connected.back,
@@ -203,6 +209,105 @@ def callback(
         connected=connected.organisation,
         system=connected.provider_name,
     )
+
+
+def _send_waiting(client_id: str, enqueue: Callable[[str], object]) -> None:
+    """Bills that waited for this connection (decision 68) are sent at once."""
+    try:
+        enqueue(client_id)
+    except Exception:  # connected and saved: "Send waiting bills" or the worker's start sends them
+        logger.warning("client %s: could not ask the worker to send now", client_id)
+
+
+class OrganisationChoice(BaseModel):
+    organisation_id: str
+    name: str
+    connected_to: list[str]  # other organizations or businesses already connected to it
+
+
+class HeldSignIn(BaseModel):
+    """A sign-in whose login opens several organisations (decision 110)."""
+
+    client_id: str
+    client_name: str
+    provider_name: str
+    organisations: list[OrganisationChoice]
+    expires_at: datetime
+
+
+class ChooseBody(BaseModel):
+    organisation_id: str = Field(min_length=1, max_length=64)
+
+
+class ChosenOut(BaseModel):
+    client_id: str
+    organisation: str
+    provider_name: str
+
+
+@router.get("/accounting/sign-ins/{reference}", dependencies=[Depends(require_admin)])
+def held_sign_in(
+    reference: str, session: SessionDep, settings: SettingsDep, registry: RegistryDep
+) -> HeldSignIn:
+    """The organisations a held sign-in's login opens, to choose the client's from."""
+    try:
+        pending = held(session, settings, registry, reference)
+    except AccountingConnectionError as exc:
+        session.commit()  # expired ones were removed
+        raise HTTPException(status.HTTP_410_GONE, str(exc)) from exc
+    client = _found(session, pending.client_id)
+    elsewhere = connected_elsewhere(session, pending.provider, pending.client_id)
+    entry = registry[pending.provider]
+    session.commit()
+    return HeldSignIn(
+        client_id=client.client_id,
+        client_name=client.name,
+        provider_name=entry.name,
+        organisations=[
+            OrganisationChoice(
+                organisation_id=o["organisation_id"],
+                name=o["name"],
+                connected_to=elsewhere.get(o["organisation_id"], []),
+            )
+            for o in pending.organisations
+        ],
+        expires_at=pending.expires_at,
+    )
+
+
+@router.post("/accounting/sign-ins/{reference}/choose", dependencies=[Depends(require_admin)])
+def choose_organisation(
+    reference: str,
+    body: ChooseBody,
+    session: SessionDep,
+    settings: SettingsDep,
+    registry: RegistryDep,
+    enqueue: Annotated[Callable[[str], object], Depends(get_enqueue_sweep)],
+) -> ChosenOut:
+    """Connect the client to the organisation chosen; the held sign-in is used up."""
+    try:
+        connected = choose(session, settings, registry, reference, body.organisation_id)
+        session.commit()
+    except AccountingConnectionError as exc:
+        session.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    _send_waiting(connected.client_id, enqueue)
+    return ChosenOut(client_id=connected.client_id, organisation=connected.organisation,
+                     provider_name=connected.provider_name)  # fmt: skip
+
+
+@router.delete(
+    "/accounting/sign-ins/{reference}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_admin)],
+)
+def cancel_sign_in(
+    reference: str, session: SessionDep, settings: SettingsDep, registry: RegistryDep
+) -> None:
+    """Throw the held sign-in away; its access is revoked in the accounting system."""
+    with suppress(AccountingConnectionError):  # already gone: nothing to cancel
+        cancel(session, settings, registry, reference)
+    session.commit()
 
 
 @router.get("/clients/{client_id}/accounting")

@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
@@ -16,8 +17,8 @@ from app.adapters.accounting.registry import PROVIDERS, Registry
 from app.adapters.accounting.zoho.auth import ZohoAuth
 from app.adapters.accounting.zoho.books import ZohoBooks
 from app.core.config import Settings
-from app.domain.enums import AccountingProvider
-from app.models import Outlet
+from app.domain.enums import AccountingProvider, Role
+from app.models import AccountingConnection, Outlet, PendingSignIn
 from app.services import accounting_connections as connections
 from tests.integration.factories import CLIENT, make_client
 from tests.integration.test_xero_connection import SETTINGS as XERO_SETTINGS
@@ -158,15 +159,139 @@ def test_renewing_and_disconnecting_use_the_connections_data_centre(
     assert connections.connection_of(session, CLIENT) is None
 
 
-def test_a_login_that_opens_several_organisations_is_not_guessed(
+# --- a login that opens several organisations (decision 110) ---------------------------------
+
+
+def held_reference(api: TestClient, zoho: FakeZoho) -> str:
+    """Sign in with a login that opens two organisations; the reference the Workbench gets."""
+    zoho.organisations.append({"organization_id": "905002", "name": "Another Client LLC"})
+    back = sign_in(api)
+    query = parse_qs(urlsplit(back.headers["location"]).query)
+    assert query["client"] == [CLIENT]
+    return query["choose"][0]
+
+
+def test_a_login_that_opens_several_organisations_is_held_for_a_choice_never_guessed(
     api: TestClient, session: Session, zoho: FakeZoho
 ) -> None:
-    zoho.organisations.append({"organization_id": "905002", "name": "Another Client LLC"})
+    reference = held_reference(api, zoho)
 
-    back = sign_in(api)
+    held = api.get(f"/accounting/sign-ins/{reference}").json()
 
-    assert "opens+2+organisations" in back.headers["location"]
+    assert connections.connection_of(session, CLIENT) is None  # nothing connected yet
+    assert (held["client_id"], held["provider_name"]) == (CLIENT, "Zoho Books")
+    assert [o["name"] for o in held["organisations"]] == ["Missan Test", "Another Client LLC"]
+    pending = session.scalars(select(PendingSignIn)).one()
+    assert "refresh-1" not in pending.refresh_token  # stored encrypted
+    assert "access-1" not in pending.access_token
+    assert pending.reference == reference and len(reference) >= 40  # random, unguessable
+
+
+def test_choosing_connects_that_organisation_once(
+    api: TestClient, session: Session, zoho: FakeZoho
+) -> None:
+    reference = held_reference(api, zoho)
+
+    chosen = api.post(f"/accounting/sign-ins/{reference}/choose",
+                      json={"organisation_id": "905002"})  # fmt: skip
+    again = api.post(f"/accounting/sign-ins/{reference}/choose",
+                     json={"organisation_id": "905001"})  # fmt: skip
+
+    assert chosen.status_code == 200, chosen.text
+    assert chosen.json()["organisation"] == "Another Client LLC"
+    connection = connections.connection_of(session, CLIENT)
+    assert connection is not None
+    assert (connection.tenant_id, connection.region) == ("905002", "ae")
+    assert "refresh-1" not in connection.refresh_token
+    assert again.status_code == 409  # used up: never a second connection from one sign-in
+    assert session.scalars(select(PendingSignIn)).all() == []
+    assert connections.access_token(session, SETTINGS, zoho_registry(zoho), CLIENT) == "access-1"
+
+
+def test_only_an_organisation_the_login_opens_can_be_chosen(
+    api: TestClient, session: Session, zoho: FakeZoho
+) -> None:
+    reference = held_reference(api, zoho)
+
+    forged = api.post(f"/accounting/sign-ins/{reference}/choose",
+                      json={"organisation_id": "999999"})  # fmt: skip
+
+    assert forged.status_code == 409
     assert connections.connection_of(session, CLIENT) is None
+    assert api.get(f"/accounting/sign-ins/{reference}").status_code == 200  # still to choose
+
+
+def test_cancelling_forgets_the_sign_in_and_revokes_its_access_at_zoho(
+    api: TestClient, session: Session, zoho: FakeZoho
+) -> None:
+    reference = held_reference(api, zoho)
+
+    cancelled = api.delete(f"/accounting/sign-ins/{reference}")
+
+    assert cancelled.status_code == 204
+    assert zoho.revoked == ["refresh-1"]
+    assert session.scalars(select(PendingSignIn)).all() == []
+    assert api.get(f"/accounting/sign-ins/{reference}").status_code == 410
+    assert connections.connection_of(session, CLIENT) is None
+
+
+def test_a_choice_not_made_in_time_is_refused_and_its_access_revoked(
+    api: TestClient, session: Session, zoho: FakeZoho
+) -> None:
+    reference = held_reference(api, zoho)
+    pending = session.scalars(select(PendingSignIn)).one()
+    pending.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    session.flush()
+
+    late = api.post(f"/accounting/sign-ins/{reference}/choose",
+                    json={"organisation_id": "905001"})  # fmt: skip
+
+    assert late.status_code == 409
+    assert "no longer waiting" in late.json()["detail"]
+    assert zoho.revoked == ["refresh-1"]
+    assert connections.connection_of(session, CLIENT) is None
+
+
+def test_an_unknown_reference_is_refused(api: TestClient) -> None:
+    assert api.get("/accounting/sign-ins/made-up").status_code == 410
+    choose = api.post("/accounting/sign-ins/made-up/choose", json={"organisation_id": "905001"})
+    assert choose.status_code == 409
+
+
+def test_the_choice_says_which_organisation_another_company_already_uses(
+    api: TestClient, session: Session, zoho: FakeZoho, tmp_path: Path
+) -> None:
+    other = make_client(session, tmp_path / "Other", client_id="other-company")
+    other.name = "Cha Cha Chai"
+    session.add(AccountingConnection(
+        client_id="other-company", provider=AccountingProvider.ZOHO, tenant_id="905002",
+        tenant_name="Another Client LLC", access_token="x", refresh_token="x",
+        expires_at=datetime.now(UTC),
+    ))  # fmt: skip
+    session.flush()
+    reference = held_reference(api, zoho)
+
+    held = api.get(f"/accounting/sign-ins/{reference}").json()
+
+    assert {o["name"]: o["connected_to"] for o in held["organisations"]} == {
+        "Missan Test": [], "Another Client LLC": ["Cha Cha Chai"],
+    }  # fmt: skip
+
+
+def test_only_an_admin_sees_chooses_or_cancels_a_held_sign_in(
+    api: TestClient, session: Session, zoho: FakeZoho
+) -> None:
+    reference = held_reference(api, zoho)
+    log_in(api.app, Role.ACCOUNTANT)  # type: ignore[arg-type]
+
+    seen = api.get(f"/accounting/sign-ins/{reference}")
+    chosen = api.post(f"/accounting/sign-ins/{reference}/choose",
+                      json={"organisation_id": "905001"})  # fmt: skip
+    cancelled = api.delete(f"/accounting/sign-ins/{reference}")
+
+    assert (seen.status_code, chosen.status_code, cancelled.status_code) == (403, 403, 403)
+    assert connections.connection_of(session, CLIENT) is None
+    assert session.scalars(select(PendingSignIn)).one().reference == reference
 
 
 def test_a_forged_data_centre_is_refused_before_any_call(api: TestClient, zoho: FakeZoho) -> None:

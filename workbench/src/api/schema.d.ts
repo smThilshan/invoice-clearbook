@@ -4,6 +4,50 @@
  */
 
 export interface paths {
+    "/accounting/sign-ins/{reference}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Held Sign In
+         * @description The organisations a held sign-in's login opens, to choose the client's from.
+         */
+        get: operations["held_sign_in_accounting_sign_ins__reference__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Cancel Sign In
+         * @description Throw the held sign-in away; its access is revoked in the accounting system.
+         */
+        delete: operations["cancel_sign_in_accounting_sign_ins__reference__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounting/sign-ins/{reference}/choose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose Organisation
+         * @description Connect the client to the organisation chosen; the held sign-in is used up.
+         */
+        post: operations["choose_organisation_accounting_sign_ins__reference__choose_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -1273,6 +1317,20 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** ChooseBody */
+        ChooseBody: {
+            /** Organisation Id */
+            organisation_id: string;
+        };
+        /** ChosenOut */
+        ChosenOut: {
+            /** Client Id */
+            client_id: string;
+            /** Organisation */
+            organisation: string;
+            /** Provider Name */
+            provider_name: string;
+        };
         /** ClientCreate */
         ClientCreate: {
             /** Name */
@@ -1570,6 +1628,25 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * HeldSignIn
+         * @description A sign-in whose login opens several organisations (decision 110).
+         */
+        HeldSignIn: {
+            /** Client Id */
+            client_id: string;
+            /** Client Name */
+            client_name: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Organisations */
+            organisations: components["schemas"]["OrganisationChoice"][];
+            /** Provider Name */
+            provider_name: string;
+        };
         /** ImportCounts */
         ImportCounts: {
             /** Created */
@@ -1827,6 +1904,15 @@ export interface components {
             settled: number;
             state: components["schemas"]["RunState"];
             status: components["schemas"]["RunStatus"];
+        };
+        /** OrganisationChoice */
+        OrganisationChoice: {
+            /** Connected To */
+            connected_to: string[];
+            /** Name */
+            name: string;
+            /** Organisation Id */
+            organisation_id: string;
         };
         /** OutletOption */
         OutletOption: {
@@ -2388,6 +2474,101 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    held_sign_in_accounting_sign_ins__reference__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reference: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeldSignIn"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_sign_in_accounting_sign_ins__reference__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reference: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    choose_organisation_accounting_sign_ins__reference__choose_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reference: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChooseBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChosenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     login_auth_login_post: {
         parameters: {
             query?: never;

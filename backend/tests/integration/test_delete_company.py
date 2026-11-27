@@ -2,6 +2,7 @@
 that company goes, one proof row per document stays, and no other company is touched."""
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,7 @@ from app.models import (
     Outbox,
     OutboxStatus,
     Outlet,
+    PendingSignIn,
     Run,
     RunStatus,
     TaxRate,
@@ -75,6 +77,10 @@ def fill(session: Session, client_id: str) -> None:
                 name="Made-up Supplier"),
         Outlet(client_id=client_id, provider=AccountingProvider.ZOHO, external_id="o1",
                name="Marina"),
+        PendingSignIn(client_id=client_id, reference=f"ref-{client_id}",
+                      provider=AccountingProvider.ZOHO, access_token="x", refresh_token="x",
+                      token_expires_at=datetime.now(UTC), organisations=[], back="clients",
+                      expires_at=datetime.now(UTC)),
     ])  # fmt: skip
     session.flush()
 
@@ -138,8 +144,8 @@ def test_every_table_with_company_rows_is_filled_here() -> None:
     """So the tests below prove every table is emptied: a new table must be filled in `fill`."""
     filled = sorted([
         "accounting_connections", "audit_log", "clients", "contacts", "corrections", "documents",
-        "extractions", "ledger_accounts", "outbox", "outlets", "runs", "tax_rates",
-        "vendor_mappings",
+        "extractions", "ledger_accounts", "outbox", "outlets", "pending_sign_ins", "runs",
+        "tax_rates", "vendor_mappings",
     ])  # fmt: skip
     assert filled == CLIENT_TABLES
 

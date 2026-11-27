@@ -836,6 +836,22 @@ describe('run screen: the client\'s accounting system', () => {
     expect(router.state.location.search).toBe('')
   })
 
+  it('back from a sign-in that opens several organisations, asks which one on the Run page (decision 110)', async () => {
+    backend({
+      '/accounting/sign-ins/made-up-ref': {
+        client_id: 'cafe-al-noor', client_name: 'Cafe Al Noor', provider_name: 'Zoho Books',
+        expires_at: '2026-11-27T12:10:00Z',
+        organisations: [{ organisation_id: '905001', name: 'ROAST PASTRIES COFFE SHOP LLC', connected_to: [] },
+                        { organisation_id: '905002', name: 'Cha Cha Chai Cafe LLC', connected_to: [] }],
+      },
+    })  // prettier-ignore
+    renderApp('/run?client=cafe-al-noor&choose=made-up-ref')
+
+    const card = await screen.findByRole('region', { name: 'Choose the organisation' })
+    expect(card).toHaveTextContent('Choose the Zoho Books organisation for Cafe Al Noor')
+    expect(within(card).getAllByRole('radio')).toHaveLength(2)
+  })
+
   it('says why connecting failed, on the Run page', async () => {
     backend({ '/clients/cafe-al-noor/accounting': NOT_CONNECTED })
     renderApp('/run?client=cafe-al-noor&error=Zoho+Books+sign-in+was+not+completed')

@@ -29,6 +29,7 @@ from app.models import (
     LedgerAccount,
     Outbox,
     Outlet,
+    PendingSignIn,
     Run,
     TaxRate,
     VendorMapping,
@@ -50,6 +51,7 @@ COMPANY_TABLES: tuple[type[Base], ...] = (
     LedgerAccount,
     TaxRate,
     Outlet,
+    PendingSignIn,
     AccountingConnection,
     Client,
 )

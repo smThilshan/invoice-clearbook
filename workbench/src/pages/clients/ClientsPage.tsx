@@ -24,6 +24,7 @@ import {
   useSetOwnTrns,
   useSyncAccounting,
 } from '@/api/queries'
+import { ChooseOrganisation } from '@/components/ChooseOrganisation'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { PageContainer, PageHeader } from '@/components/PageHeader'
 import { SharePointConnection } from '@/components/SharePointConnection'
@@ -54,7 +55,10 @@ export function ClientsPage() {
   usePageTitle('Organization or Business')
   const clients = useClients()
   const admin = useMe().data?.role === 'ADMIN'
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
+  // Decision 110: back from a sign-in that opens several organisations; kept after the address
+  // is cleaned up, so the outcome stays on screen.
+  const [choosing] = useState(() => params.get('choose'))
   const connected = params.get('connected')
   const system = params.get('system') ?? 'the accounting system'
   const failed = params.get('error')
@@ -67,6 +71,16 @@ export function ClientsPage() {
         title="Organization or Business"
         description="Each organization or business and its accounting system. Connect it to sync its accounts, VAT rates and suppliers, and to post approved bills."
       />
+      {choosing && (
+        <ChooseOrganisation
+          reference={choosing}
+          onDone={() => {
+            const next = new URLSearchParams(params)
+            next.delete('choose')
+            setParams(next, { replace: true })
+          }}
+        />
+      )}
       {connected && (
         <Alert>
           <CircleCheck className="text-success" aria-hidden />

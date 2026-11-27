@@ -13,6 +13,7 @@ import {
   useTypicalTime,
   useUploadRun,
 } from '@/api/queries'
+import { ChooseOrganisation } from '@/components/ChooseOrganisation'
 import { ClientSelect } from '@/components/ClientSelect'
 import { DateInput } from '@/components/DateInput'
 import { ErrorAlert } from '@/components/ErrorAlert'
@@ -66,6 +67,7 @@ export function RunPage() {
     error: params.get('error'),
     sharePoint: params.get('sharepoint'),
     sharePointError: params.get('sharepoint_error'),
+    choose: params.get('choose'), // decision 110: pick the organisation the sign-in opens
   }))
   const clients = useClients()
   const accounting = useAccounting(client?.client_id ?? '')
@@ -197,6 +199,7 @@ export function RunPage() {
       />
       <OpenRuns />
 
+      {returned.choose && <ChooseOrganisation reference={returned.choose} onDone={() => undefined} />}
       {returned.connected && (
         <Alert>
           <CircleCheck className="text-success" aria-hidden />

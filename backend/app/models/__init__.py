@@ -9,6 +9,7 @@ from app.models.deletion import Deletion
 from app.models.document import Correction, Document, Extraction
 from app.models.master_data import Contact, LedgerAccount, Outlet, TaxRate
 from app.models.outbox import Outbox, OutboxStatus
+from app.models.pending_sign_in import PendingSignIn
 from app.models.run import Run, RunStatus
 from app.models.sharepoint_connection import SharePointConnection
 from app.models.user import User
@@ -28,6 +29,7 @@ __all__ = [
     "Outbox",
     "OutboxStatus",
     "Outlet",
+    "PendingSignIn",
     "Run",
     "RunStatus",
     "SharePointConnection",

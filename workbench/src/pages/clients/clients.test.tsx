@@ -295,6 +295,80 @@ describe('clients', () => {
     expect(within(row).queryByLabelText('Outlets')).not.toBeInTheDocument()
   })
 
+  const HELD = {
+    client_id: 'cafe-al-noor', client_name: 'Cafe Al Noor', provider_name: 'Zoho Books',
+    expires_at: '2026-11-27T12:10:00Z',
+    organisations: [
+      { organisation_id: '905001', name: 'ROAST PASTRIES COFFE SHOP LLC', connected_to: [] },
+      { organisation_id: '905002', name: 'Cha Cha Chai Cafe LLC', connected_to: ['Cha Cha Chai'] },
+    ],
+  }  // prettier-ignore
+  const REF = 'made-up-reference'
+
+  it('asks which organisation a login that opens several is for, never guessing (decision 110)', async () => {
+    const api = mockApi({
+      '/health/ready': READY, '/clients': CLIENTS, '/clients/cafe-al-noor/accounting': CONNECTED,
+      [`/accounting/sign-ins/${REF}`]: HELD,
+      [`POST /accounting/sign-ins/${REF}/choose`]: { client_id: 'cafe-al-noor', organisation: 'ROAST PASTRIES COFFE SHOP LLC', provider_name: 'Zoho Books' },
+    })  // prettier-ignore
+    const user = userEvent.setup()
+    const router = renderApp(`/clients?client=cafe-al-noor&choose=${REF}`)
+
+    const card = await screen.findByRole('region', { name: 'Choose the organisation' })
+    expect(card).toHaveTextContent('Choose the Zoho Books organisation for Cafe Al Noor')
+    expect(card).toHaveTextContent('This Zoho Books login opens 2 organisations')
+    expect(within(card).getByText('Already connected to Cha Cha Chai')).toBeInTheDocument()
+    const connect = within(card).getByRole('button', { name: 'Choose an organisation' })
+    expect(connect).toBeDisabled()  // nothing is chosen for the user
+
+    await user.click(within(card).getByRole('radio', { name: /ROAST PASTRIES/ }))
+    await user.click(within(card).getByRole('button', { name: 'Connect ROAST PASTRIES COFFE SHOP LLC' }))
+
+    await waitFor(() => expect(api.bodies[`POST /accounting/sign-ins/${REF}/choose`]).toEqual({ organisation_id: '905001' }))
+    expect(await screen.findByText('Connected to Zoho Books')).toBeInTheDocument()
+    await waitFor(() => expect(router.state.location.search).not.toContain('choose'))
+  })
+
+  it('warns before connecting an organisation another company already uses', async () => {
+    mockApi({
+      '/health/ready': READY, '/clients': CLIENTS, '/clients/cafe-al-noor/accounting': CONNECTED,
+      [`/accounting/sign-ins/${REF}`]: HELD,
+    })  // prettier-ignore
+    const user = userEvent.setup()
+    renderApp(`/clients?choose=${REF}`)
+
+    await user.click(await screen.findByRole('radio', { name: /Cha Cha Chai Cafe LLC/ }))
+
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'Cha Cha Chai Cafe LLC is already used by Cha Cha Chai: only choose it if Cafe Al Noor really keeps its books there.',
+    )
+  })
+
+  it('cancels a sign-in that opens several organisations', async () => {
+    const api = mockApi({
+      '/health/ready': READY, '/clients': CLIENTS, '/clients/cafe-al-noor/accounting': CONNECTED,
+      [`/accounting/sign-ins/${REF}`]: HELD, [`DELETE /accounting/sign-ins/${REF}`]: {},
+    })  // prettier-ignore
+    const user = userEvent.setup()
+    renderApp(`/clients?choose=${REF}`)
+
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(api.calls).toContain(`DELETE /accounting/sign-ins/${REF}`))
+    expect(await screen.findByText('The sign-in was cancelled; its access was removed.')).toBeInTheDocument()
+  })
+
+  it('says a sign-in no longer waiting must be connected again', async () => {
+    mockApi({
+      '/health/ready': READY, '/clients': CLIENTS, '/clients/cafe-al-noor/accounting': CONNECTED,
+      [`/accounting/sign-ins/${REF}`]: reply(410, { detail: 'no longer waiting' }),
+    })  // prettier-ignore
+    renderApp(`/clients?choose=${REF}`)
+
+    expect(await screen.findByText(/This sign-in is no longer waiting/)).toBeInTheDocument()
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+  })
+
   it('sends nothing from here: approved documents waiting for Send link to their list', async () => {
     const held = { ...SYNCED_WAITING, posting: { ...NOTHING, held: 3 } }
     mockApi({ '/health/ready': READY, '/clients': CLIENTS.slice(0, 1),
