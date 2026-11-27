@@ -93,6 +93,7 @@ const OPTIONS: CodingOptions = {
     { tax_type: 'ZERO', code: 'ZERO' },
   ],
   paid_through: [],
+  outlets: [],
 }
 
 const realFetch = globalThis.fetch
@@ -726,6 +727,46 @@ describe('review screen', () => {
     await user.click(screen.getByRole('combobox', { name: 'Document type' }))
     await user.click(await screen.findByRole('option', { name: 'Expense' }))
     expect(await screen.findByRole('combobox', { name: 'Paid through' })).toHaveTextContent('Not chosen')
+  })
+
+  it('shows the outlet set from the run, says when one is missing, and saves the one chosen (decision 108)', async () => {
+    const missing = detail({
+      errors: 1, warnings: 0, queue: 'EXCEPTION',
+      issues: [{ code: 'outlet_missing', severity: 'ERROR', field: 'outlet',
+                 message: 'Outlet: choose the branch this document belongs to.' }],
+      invoice: { ...detail().invoice!, outlet: null },
+    })  // prettier-ignore
+    const api = mockApi({
+      '/health/ready': READY, [`/documents/${ID}`]: missing, [`PATCH /documents/${ID}`]: missing,
+      '/clients': [], '/clients/cafe/accounting': { connected: true, provider_name: 'Zoho Books' },
+      '/clients/cafe/coding-options': { ...OPTIONS, outlets: [
+        { code: 'o-head', label: 'Head Office' }, { code: 'o-catraz', label: 'Al Catraz' },
+        { code: 'o-marina', label: 'Marina' },
+      ] },
+    })  // prettier-ignore
+    const user = userEvent.setup()
+    await open(api)
+
+    const outlet = await screen.findByRole('combobox', { name: 'Outlet' })
+    expect(outlet).toHaveTextContent('Not chosen')
+    expect(screen.getAllByText('Outlet: choose the branch this document belongs to.').length).toBeGreaterThan(0)
+    await user.click(outlet)
+    await user.click(await screen.findByRole('option', { name: 'Marina' }))
+    await user.click(screen.getByRole('button', { name: /Save/ }))
+
+    await waitFor(() => expect(sent(api).invoice.outlet).toBe('o-marina'))
+  })
+
+  it('asks for no outlet when the company has none or one', async () => {
+    const api = mockApi({
+      '/health/ready': READY, [`/documents/${ID}`]: detail(), [`PATCH /documents/${ID}`]: detail(),
+      '/clients': [], '/clients/cafe/accounting': { connected: true, provider_name: 'Zoho Books' },
+      '/clients/cafe/coding-options': OPTIONS,
+    })  // prettier-ignore
+    await open(api)
+
+    await screen.findByRole('combobox', { name: 'Amounts are' })
+    expect(screen.queryByRole('combobox', { name: 'Outlet' })).not.toBeInTheDocument()
   })
 
   it('links a posted document to the bill in the accounting system', async () => {

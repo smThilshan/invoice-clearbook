@@ -275,11 +275,13 @@ export function uploadRun(
   files: ChosenFile[],
   folderDate: string | null,
   onProgress: (fraction: number) => void,
+  outlet: string | null = null,
 ): Promise<UploadAccepted> {
   const form = new FormData()
   form.append('client_id', clientId)
   form.append('paths', JSON.stringify(files.map((chosen) => chosen.path)))
   if (folderDate) form.append('folder_date', folderDate)
+  if (outlet) form.append('outlet', outlet)
   for (const chosen of files) form.append('files', chosen.file, chosen.file.name)
 
   return new Promise((resolve, reject) => {

@@ -271,9 +271,9 @@ describe('clients', () => {
     const zoho: AccountingStatus = {
       ...CONNECTED, provider: 'ZOHO', provider_name: 'Zoho Books', master_data_from: 'ZOHO',
       outlets: [
-        { id: 'o-1', name: 'Head Office', is_primary: true },
-        { id: 'o-2', name: 'Al Catraz', is_primary: false },
-        { id: 'o-3', name: 'Marina', is_primary: false },
+        { code: 'o-1', name: 'Head Office', is_primary: true },
+        { code: 'o-2', name: 'Al Catraz', is_primary: false },
+        { code: 'o-3', name: 'Marina', is_primary: false },
       ],
     }  // prettier-ignore
     mockApi({ '/health/ready': READY, '/clients': CLIENTS.slice(0, 1),

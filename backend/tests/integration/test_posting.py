@@ -35,7 +35,16 @@ from app.domain.enums import (
 )
 from app.domain.enums import DocumentStatus as S
 from app.domain.invoice import Invoice, Line
-from app.models import AuditLog, Contact, Document, LedgerAccount, Outbox, OutboxStatus, TaxRate
+from app.models import (
+    AuditLog,
+    Contact,
+    Document,
+    LedgerAccount,
+    Outbox,
+    OutboxStatus,
+    Outlet,
+    TaxRate,
+)
 from app.services import accounting_connections as connections
 from app.services import posting, review
 from app.services.clients import get_client
@@ -951,3 +960,54 @@ def test_a_posted_expense_links_to_the_expense_screen(session: Session, xero: Fa
     links = posting.document_links(session, entries, [doc])
 
     assert links == {doc.id: "expense/zoho-expense-1"}
+
+
+def outlets(session: Session, *names: str, closed: tuple[str, ...] = ()) -> None:
+    """The company's outlets (decision 108), the first its main one; IDs are "o-" + the name."""
+    session.add_all(
+        Outlet(client_id=CLIENT, provider=AccountingProvider.XERO, external_id=f"o-{name}",
+               name=name, is_primary=number == 0, is_active=name not in closed)
+        for number, name in enumerate(names)
+    )  # fmt: skip
+    session.flush()
+
+
+def test_a_bill_and_an_expense_go_to_their_outlet(session: Session, xero: FakePosting) -> None:
+    outlets(session, "Head Office", "Marina", "Al Catraz")
+    approved(session, outlet="o-Marina")
+    an_expense(session, outlet="o-Al Catraz")
+
+    send(session, xero)
+    send(session, xero)
+
+    assert [bill.location for bill in xero.bills] == ["o-Marina"]
+    assert [expense.location for expense in xero.expenses] == ["o-Al Catraz"]
+
+
+def test_with_one_outlet_none_is_sent(session: Session, xero: FakePosting) -> None:
+    outlets(session, "Head Office")
+    approved(session, outlet="o-Head Office")
+
+    send(session, xero)
+
+    assert [bill.location for bill in xero.bills] == [None]  # the system's main one, as before
+
+
+@pytest.mark.parametrize(
+    ("outlet", "reason"),
+    [(None, "choose the outlet it belongs to"),
+     ("o-Marina", "its outlet is closed in Xero: sync the master data and choose the outlet "
+                  "again")],
+)  # fmt: skip
+def test_no_outlet_or_a_closed_one_goes_back_without_calling_the_system(
+    session: Session, xero: FakePosting, outlet: str | None, reason: str
+) -> None:
+    outlets(session, "Head Office", "Marina", "Al Catraz", closed=("Marina",))
+    doc, _ = approved(session, outlet=outlet)
+
+    outcome = send(session, xero)
+
+    assert outcome is not None and outcome.result == "refused"
+    assert xero.bills == []
+    session.refresh(doc)
+    assert (doc.status, doc.failure_reason) == (S.IN_REVIEW, f"Not sent to Xero: {reason}")

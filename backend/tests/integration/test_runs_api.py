@@ -9,9 +9,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.db import get_session
-from app.domain.enums import Direction, DocumentStatus
+from app.domain.enums import AccountingProvider, Direction, DocumentStatus
 from app.main import create_app
-from app.models import Client, Run, RunStatus
+from app.models import Client, Outlet, Run, RunStatus
 from tests.integration.factories import CLIENT, make_client, make_document
 from tests.login import log_in
 
@@ -372,3 +372,21 @@ def test_finished_failed_and_old_runs_are_not_offered(client: TestClient, sessio
     session.flush()
 
     assert client.get("/runs/open").json() == []
+
+
+def test_a_folder_run_for_one_outlet_keeps_it_and_one_without_chooses_on_each(
+    client: TestClient, session: Session
+) -> None:
+    session.add_all([
+        Outlet(client_id=CLIENT, provider=AccountingProvider.MANUAL, external_id="o-head",
+               name="Head Office", is_primary=True),
+        Outlet(client_id=CLIENT, provider=AccountingProvider.MANUAL, external_id="o-marina",
+               name="Marina"),
+    ])  # fmt: skip
+    session.flush()
+
+    marina = start(client, folder="Supplier bills", outlet="o-marina")
+    mixed = start(client, folder="Supplier bills")
+    closed = client.post("/runs", json={"client_id": CLIENT, "folder": "", "outlet": "o-gone"})
+
+    assert (marina["outlet"], mixed["outlet"], closed.status_code) == ("o-marina", None, 422)

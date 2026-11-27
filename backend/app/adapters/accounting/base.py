@@ -141,6 +141,7 @@ class PostingBill:
     lines: Sequence[PostingLine]
     note: str  # history note: who created and approved it
     attachment: Attachment | None = None
+    location: str | None = None  # the outlet's ID in the system (decision 108); None = its main
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +161,7 @@ class PostingExpense:
     note: str  # who created and approved it
     attachment: Attachment | None = None
     currency: str | None = None  # as printed; None = not printed (the organisation's own)
+    location: str | None = None  # the outlet's ID in the system (decision 108); None = its main
 
 
 @dataclass(frozen=True, slots=True)

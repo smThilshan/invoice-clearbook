@@ -56,12 +56,14 @@ from app.models import (
     Contact,
     Document,
     Extraction,
+    Run,
     VendorMapping,
 )
 from app.pipeline import coding
 from app.pipeline.dates import DateLimits, folder_for, photo_date, resolve_date
 from app.pipeline.folders import folder_year_known
 from app.pipeline.missing_total import quoted_total
+from app.pipeline.outlets import choose_outlet, load_outlets
 from app.pipeline.page_quality import quality_issues
 from app.pipeline.payment import PURCHASES, decide_payment, payment_issue
 from app.pipeline.read import PageText, decode_image, load_page_texts
@@ -292,6 +294,11 @@ def assess(
         )
         invoice, paid = choose_paid_through(invoice, chart, sources, verified=verified)
         filled += paid
+    if invoice is not None:
+        outlets = load_outlets(session, client_id=document.client_id, provider=provider)
+        run_outlet = session.scalar(select(Run.outlet).where(Run.id == document.run_id))
+        invoice, outlet = choose_outlet(invoice, outlets, run_outlet=run_outlet, verified=verified)
+        filled += outlet
     issued = invoice.invoice_date if invoice else None
     folder = folder_for(issued, document.folder_date,
                         known=folder_year_known(document.source_path))  # fmt: skip

@@ -206,6 +206,25 @@ describe('run screen: documents on SharePoint', () => {
     expect(await screen.findByRole('heading', { name: 'Run: Cafe Al Noor' })).toBeInTheDocument()
   })
 
+  it('starts a SharePoint run for the outlet chosen (decision 108)', async () => {
+    const api = backend({
+      '/clients/cafe-al-noor/accounting': { ...SYNCED, outlets: [
+        { code: 'o-head', name: 'Head Office', is_primary: true },
+        { code: 'o-catraz', name: 'Al Catraz', is_primary: false },
+      ] },
+    })  // prettier-ignore
+    const user = userEvent.setup()
+    renderApp('/run')
+
+    await pickClient(user)
+    await browseTo(user, 'April', 'April 11')
+    await user.click(await screen.findByRole('combobox', { name: 'Outlet' }))
+    await user.click(await screen.findByRole('option', { name: 'Al Catraz' }))
+    await user.click(screen.getByRole('button', { name: 'Run Cafe Al Noor: April 11' }))
+
+    await waitFor(() => expect(api.bodies['POST /runs/sharepoint']).toMatchObject({ outlet: 'o-catraz' }))
+  })
+
   it('runs a folder with sub-folders, saying the run takes everything inside', async () => {
     const api = backend()
     const user = userEvent.setup()
@@ -575,6 +594,44 @@ describe('run screen: documents on my computer', () => {
     expect(sent?.form.get('folder_date')).toBe('2026-10-31')
     expect(JSON.parse(String(sent?.form.get('paths')))).toEqual(['October 2026/21/bill.pdf', 'October 2026/photo.jpg'])
     expect(sent?.form.getAll('files')).toHaveLength(2)
+  })
+
+  it('runs every document for the outlet chosen, or leaves it to each document (decision 108)', async () => {
+    backend({
+      '/folders/date': { date: '2026-10-31' },
+      '/clients/cafe-al-noor/accounting': { ...SYNCED, outlets: [
+        { code: 'o-head', name: 'Head Office', is_primary: true },
+        { code: 'o-catraz', name: 'Al Catraz', is_primary: false },
+        { code: 'o-marina', name: 'Marina', is_primary: false },
+      ] },
+    })  // prettier-ignore
+    const user = userEvent.setup()
+    renderApp('/run')
+    await chooseFolder(user, [chosen('October 2026/21/bill.pdf', 2048)])
+
+    const outlet = await screen.findByRole('combobox', { name: 'Outlet' })
+    expect(outlet).toHaveTextContent('Mixed: choose on each document')
+    expect(screen.getByLabelText('Run summary')).toHaveTextContent('Outletchosen on each document')
+    await user.click(outlet)
+    await user.click(await screen.findByRole('option', { name: 'Marina' }))
+    expect(screen.getByLabelText('Run summary')).toHaveTextContent('OutletMarina')
+    await user.click(screen.getByRole('button', { name: 'Upload and run Cafe Al Noor: October 2026' }))
+
+    await waitFor(() => expect(FakeUpload.sent).toHaveLength(1))
+    expect(FakeUpload.sent[0]?.form.get('outlet')).toBe('o-marina')
+  })
+
+  it('asks for no outlet when the company has one or none', async () => {
+    backend({ '/folders/date': { date: '2026-10-31' } })
+    const user = userEvent.setup()
+    renderApp('/run')
+    await chooseFolder(user, [chosen('October 2026/21/bill.pdf', 2048)])
+
+    await screen.findByLabelText('Run summary')
+    expect(screen.queryByRole('combobox', { name: 'Outlet' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Upload and run Cafe Al Noor: October 2026' }))
+    await waitFor(() => expect(FakeUpload.sent).toHaveLength(1))
+    expect(FakeUpload.sent[0]?.form.get('outlet')).toBeNull()
   })
 
   it('cannot upload a choice without invoice files', async () => {

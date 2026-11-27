@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { type Choice, formatBytes, tooMuch } from '@/lib/chosenFiles'
 import { isIsoDate } from '@/lib/dates'
 import { blocksRun, readinessOf } from '@/lib/readiness'
@@ -45,6 +46,8 @@ type Source = 'sharepoint' | 'computer'
 
 /** Pick or create a client, choose the documents (a folder on SharePoint, or one on this
  * computer), confirm the date, start the run (tasks 4.3, 4.12; decisions 78, 83). */
+const MIXED = 'mixed' // the Select's value for "choose on each document"
+
 export function RunPage() {
   const [client, setClient] = useState<Client>()
   const [picked, setPicked] = useState<Source>('sharepoint')
@@ -68,6 +71,11 @@ export function RunPage() {
   const blocked = client !== undefined && blocksRun(readinessOf(accounting.data, accounting.isError))
   const [trail, setTrail] = useState<Step[]>([])
   const [date, setDate] = useState('')
+  // Decision 108: the outlet every document of the run belongs to; '' = chosen on each document.
+  const [outlet, setOutlet] = useState('')
+  const outlets = accounting.data?.outlets ?? []
+  const choosesOutlet = outlets.length >= 2
+  const outletName = outlets.find((o) => o.code === outlet)?.name
   const dateOk = date === '' || isIsoDate(date) // a half-typed date never starts a run
   const sharePoint = useSharePointStatus()
   usePageTitle('Run')
@@ -96,6 +104,7 @@ export function RunPage() {
   function adopt(chosen: Client) {
     const saved = lastTrail(chosen.client_id, isStep) ?? []
     setClient(chosen)
+    setOutlet('')
     setTrail(saved)
     if (source === 'sharepoint') setDate(dateOf(saved))
   }
@@ -152,7 +161,8 @@ export function RunPage() {
     if (!client || !choice || choice.invoices.length === 0 || tooMuch(choice)) return
     setSent(0)
     uploadRun.mutate(
-      { clientId: client.client_id, files: choice.invoices, folderDate: date || null, onProgress: setSent },
+      { clientId: client.client_id, files: choice.invoices, folderDate: date || null, onProgress: setSent,
+        outlet: choosesOutlet ? outlet || null : null },
       {
         onSuccess: (accepted) => {
           uploaded.current = true
@@ -165,7 +175,8 @@ export function RunPage() {
   function run() {
     if (!client || !current || tooBig) return
     startRun.mutate(
-      { client_id: client.client_id, drive_id: current.driveId, item_id: current.itemId, folder_date: date || null },
+      { client_id: client.client_id, drive_id: current.driveId, item_id: current.itemId, folder_date: date || null,
+        ...(choosesOutlet && outlet ? { outlet } : {}) },
       { onSuccess: (accepted) => void navigate(`/run/${accepted.run_id}`) },
     )
   }
@@ -269,10 +280,39 @@ export function RunPage() {
         </Card>
       )}
 
+      {client && !blocked && ready && choosesOutlet && (
+        <Card className="overflow-hidden shadow-sm">
+          <CardHeader>
+            <CardTitle>4. Outlet</CardTitle>
+            <CardDescription>
+              The branch these documents belong to. Mixed branches: choose it on each document.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <div className="w-72">
+              <Select value={outlet || MIXED} onValueChange={(v) => setOutlet(v === MIXED ? '' : v)}>
+                <SelectTrigger aria-label="Outlet" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={MIXED}>Mixed: choose on each document</SelectItem>
+                  {outlets.map((o) => (
+                    <SelectItem key={o.code} value={o.code}>
+                      {o.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {client && !blocked && source === 'computer' && choice && (
         <div className="space-y-3">
           {uploadRun.isError && <ErrorAlert title="The upload did not finish" error={uploadRun.error} />}
-          <RunSummary client={client.name} folder={chosenName} date={date} files={files} estimate={estimate} />
+          <RunSummary client={client.name} folder={chosenName} date={date} files={files} estimate={estimate}
+            outlet={choosesOutlet ? (outletName ?? 'chosen on each document') : undefined} />
           {uploadRun.isPending && (
             <div className="space-y-1">
               <ProgressBar value={sent} label="Upload progress" />
@@ -297,7 +337,8 @@ export function RunPage() {
       {client && !blocked && source === 'sharepoint' && sharePointReady && current && (
         <div className="space-y-3">
           {startRun.isError && <ErrorAlert title="The run did not start" error={startRun.error} />}
-          <RunSummary client={client.name} folder={trailName} date={date} files={files} estimate={estimate} />
+          <RunSummary client={client.name} folder={trailName} date={date} files={files} estimate={estimate}
+            outlet={choosesOutlet ? (outletName ?? 'chosen on each document') : undefined} />
           {tooBig && (
             <p className="text-sm text-muted-foreground">
               Open a folder inside {current.name} first: the whole library is too much to run.
@@ -415,12 +456,14 @@ function RunSummary({
   date,
   files,
   estimate,
+  outlet,
 }: {
   client: string
   folder: string
   date: string
   files: number | null | undefined
   estimate: number | null
+  outlet?: string  // undefined: the company has no outlets to choose from
 }) {
   return (
     <dl aria-label="Run summary" className="grid gap-x-4 gap-y-1 rounded-lg border bg-muted/30 p-3 text-sm sm:grid-cols-[auto_1fr]">
@@ -430,6 +473,12 @@ function RunSummary({
       <dd className="truncate font-medium" title={folder}>{folder}</dd>
       <dt className="text-muted-foreground">Date</dt>
       <dd className="font-medium">{date ? formatDate(date) : 'none (period check skipped)'}</dd>
+      {outlet !== undefined && (
+        <>
+          <dt className="text-muted-foreground">Outlet</dt>
+          <dd className="font-medium">{outlet}</dd>
+        </>
+      )}
       {files !== undefined && files !== null && files > 0 && (
         <>
           <dt className="text-muted-foreground">Files</dt>

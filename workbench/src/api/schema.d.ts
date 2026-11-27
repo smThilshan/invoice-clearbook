@@ -1256,6 +1256,11 @@ export interface components {
              */
             folder_date?: string | null;
             /**
+             * Outlet
+             * @description Decision 108: the outlet (its code, GET /clients/{id}/accounting) every document of the run belongs to; null = chosen on each document
+             */
+            outlet?: string | null;
+            /**
              * Paths
              * @description JSON list: each file's path inside the chosen folder, in the order of `files`
              */
@@ -1308,6 +1313,11 @@ export interface components {
         CodingOptions: {
             /** Accounts */
             accounts: components["schemas"]["AccountOption"][];
+            /**
+             * Outlets
+             * @default []
+             */
+            outlets: components["schemas"]["OutletOption"][];
             /** Paid Through */
             paid_through: components["schemas"]["PaymentAccountOption"][];
             /** Tax Types */
@@ -1601,6 +1611,8 @@ export interface components {
              * @description Credit/debit notes: number of the invoice being adjusted.
              */
             original_invoice_ref?: string | null;
+            /** Outlet */
+            outlet?: string | null;
             /** Paid Through */
             paid_through?: string | null;
             /** Po Number */
@@ -1652,6 +1664,8 @@ export interface components {
              * @description Credit/debit notes: number of the invoice being adjusted.
              */
             original_invoice_ref?: string | null;
+            /** Outlet */
+            outlet?: string | null;
             /** Paid Through */
             paid_through?: string | null;
             /** Po Number */
@@ -1814,16 +1828,20 @@ export interface components {
             state: components["schemas"]["RunState"];
             status: components["schemas"]["RunStatus"];
         };
+        /** OutletOption */
+        OutletOption: {
+            /** Code */
+            code: string;
+            /** Label */
+            label: string;
+        };
         /**
          * OutletOut
          * @description A branch or shop documents are recorded against (decision 108).
          */
         OutletOut: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
+            /** Code */
+            code: string;
             /** Is Primary */
             is_primary: boolean;
             /** Name */
@@ -2016,6 +2034,8 @@ export interface components {
             folder: string;
             /** Folder Date */
             folder_date: string | null;
+            /** Outlet */
+            outlet?: string | null;
             /**
              * Run Id
              * Format: uuid
@@ -2038,6 +2058,11 @@ export interface components {
              * @description Confirmed on the Run screen; null = no folder date. Left out: read from the folder name.
              */
             folder_date?: string | null;
+            /**
+             * Outlet
+             * @description Decision 108: the outlet (its code, GET /clients/{id}/accounting) every document of the run belongs to; null = chosen on each document
+             */
+            outlet?: string | null;
             /**
              * Place
              * @description Where the folder was picked (GET /folders/places); left out: the client's own folder (decision 35)
@@ -2201,6 +2226,11 @@ export interface components {
             folder_date?: string | null;
             /** Item Id */
             item_id: string;
+            /**
+             * Outlet
+             * @description Decision 108: the outlet (its code, GET /clients/{id}/accounting) every document of the run belongs to; null = chosen on each document
+             */
+            outlet?: string | null;
         };
         /** SharePointStatus */
         SharePointStatus: {
@@ -2320,6 +2350,8 @@ export interface components {
             folder: string;
             /** Folder Date */
             folder_date: string | null;
+            /** Outlet */
+            outlet?: string | null;
             /**
              * Run Id
              * Format: uuid

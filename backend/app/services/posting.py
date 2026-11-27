@@ -72,6 +72,7 @@ from app.domain.state_machine import transition
 from app.models import AccountingConnection, Client, Contact, Document, Outbox
 from app.models.outbox import ACTIVE_OUTBOX, OutboxStatus
 from app.pipeline.coding import ChartOfAccounts, load_chart
+from app.pipeline.outlets import CHOOSES, load_outlets
 from app.pipeline.total_line import TotalLine, total_line
 from app.pipeline.verify.rules import vat_not_carried
 from app.pipeline.verify.step import working_copy
@@ -606,6 +607,7 @@ def _bill(
     if not invoice.vendor_name:
         problems.append("supplier name is missing")
     lines = _posting_lines(invoice, chart, name, problems)
+    location = _location(session, document, invoice, provider, name, problems)
     if problems or invoice.amount_type is None or not invoice.vendor_name:
         return None, "; ".join(problems)
     if grouping is LineGrouping.BY_ITEM:
@@ -629,6 +631,7 @@ def _bill(
             amount_type=invoice.amount_type,
             lines=sent,
             note=NOTE,
+            location=location,
         ),
         None,
     )
@@ -658,6 +661,7 @@ def _expense(
     if not invoice.paid_through or invoice.paid_through not in payable:
         problems.append(f"choose the {name} account it was paid through")
     lines = _posting_lines(invoice, chart, name, problems)
+    location = _location(session, document, invoice, provider, name, problems)
     if problems or invoice.amount_type is None or invoice.invoice_date is None:
         return None, "; ".join(problems)
     vat = invoice.vat or Decimal(0)
@@ -682,9 +686,33 @@ def _expense(
             vat=vat,
             note=NOTE,
             currency=invoice.currency,
+            location=location,
         ),
         None,
     )
+
+
+def _location(
+    session: Session,
+    document: Document,
+    invoice: Invoice,
+    provider: AccountingProvider,
+    name: str,
+    problems: list[str],
+) -> str | None:
+    """The outlet to record it against (decision 108), checked again against the synced outlets:
+    one closed since approval sends the document back. None: the company chooses none."""
+    outlets = load_outlets(session, client_id=document.client_id, provider=provider)
+    if len(outlets) < CHOOSES:
+        return None
+    if invoice.outlet in outlets:
+        return invoice.outlet
+    problems.append(
+        "choose the outlet it belongs to"
+        if invoice.outlet is None
+        else f"its outlet is closed in {name}: sync the master data and choose the outlet again"
+    )
+    return None
 
 
 def _vat(

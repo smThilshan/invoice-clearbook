@@ -266,6 +266,8 @@ def _expense(
     }
     if vendor_id is not None:
         body["vendor_id"] = vendor_id
+    if expense.location is not None:  # decision 108; left out: the organisation's main one
+        body["location_id"] = expense.location
     # Decision 103: always said, never left to Zoho (it chose "Non VAT"): VAT Registered when a
     # line carries VAT (Zoho refuses VAT without it) or the supplier's TRN is known, else Non
     # VAT Registered.

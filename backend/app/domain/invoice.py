@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.domain.enums import AmountType, DocumentType, TaxType
 
 # Bump on any field change; stored with every extraction and correction.
-INVOICE_SCHEMA_VERSION = 2  # 2: Line.item_code (decision 82)
+INVOICE_SCHEMA_VERSION = 3  # 2: Line.item_code (decision 82); 3: outlet (decision 108)
 
 Money = Annotated[Decimal, Field(allow_inf_nan=False)]
 Quantity = Annotated[Decimal, Field(allow_inf_nan=False)]
@@ -67,6 +67,9 @@ class Invoice(_Schema):
     # An expense's payment account (decision 89): a ledger account code the client's system
     # marks `PAYS`. Chosen by our code or the accountant, never asked of the model.
     paid_through: str | None = None
+    # The outlet (branch, shop) it is recorded against (decision 108): the external ID of one of
+    # the client's synced outlets. Chosen by our code or the accountant, never asked of the model.
+    outlet: str | None = None
 
     lines: list[Line] = Field(default_factory=list)
     evidence: dict[str, str] = Field(

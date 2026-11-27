@@ -28,7 +28,7 @@ JsonSchema = dict[str, Any]
 LINE_CODING_FIELDS = frozenset({(Line, "account_code"), (Line, "tax_type")})
 # Read by our own code, never asked of the model: its prompt stays unchanged (EXP-004).
 NOT_ASKED: frozenset[tuple[type[BaseModel], str]] = frozenset(
-    {(Line, "item_code"), (Invoice, "paid_through")}
+    {(Line, "item_code"), (Invoice, "paid_through"), (Invoice, "outlet")}
 )
 
 # Decision 28: forced to YYYY-MM-DD, the model copied "4/5/2026" digit by digit into the year

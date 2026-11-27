@@ -1,6 +1,7 @@
 """Decision 78: a folder chosen on the accountant's own computer is uploaded and run."""
 
 import json
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -10,8 +11,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.db import get_session
+from app.domain.enums import AccountingProvider
 from app.main import create_app
-from app.models import Run
+from app.models import Outlet, Run
 from tests.integration.factories import CLIENT, make_client
 from tests.login import log_in
 
@@ -184,3 +186,34 @@ def test_the_worker_finds_the_uploaded_files_as_in_any_folder(
         "October 2026/21/bill.pdf",
         "October 2026/photo.jpg",
     ]
+
+
+def three_outlets(session: Session) -> None:
+    session.add_all(
+        Outlet(client_id=CLIENT, provider=AccountingProvider.MANUAL, external_id=code, name=name,
+               is_primary=code == "o-head")
+        for code, name in (("o-head", "Head Office"), ("o-marina", "Marina"),
+                           ("o-catraz", "Al Catraz"))
+    )  # fmt: skip
+    session.flush()
+
+
+def test_an_upload_for_one_outlet_keeps_it_on_its_run(client: TestClient, session: Session) -> None:
+    three_outlets(session)
+
+    status, body = upload(client, {"bill.pdf": PDF}, outlet="o-marina")
+
+    assert (status, body["outlet"]) == (202, "o-marina")
+    assert session.get_one(Run, uuid.UUID(body["run_id"])).outlet == "o-marina"
+
+
+def test_an_outlet_not_the_companys_is_refused_before_any_file_is_saved(
+    client: TestClient, session: Session, uploads: Path, enqueued: list[str]
+) -> None:
+    three_outlets(session)
+
+    status, body = upload(client, {"bill.pdf": PDF}, outlet="o-somebody-elses")
+
+    assert status == 422
+    assert "not one of the company's outlets" in body["detail"]
+    assert (saved(uploads), enqueued) == ({}, [])

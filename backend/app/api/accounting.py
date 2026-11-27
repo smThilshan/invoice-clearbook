@@ -86,7 +86,7 @@ class PostingOut(BaseModel):
 class OutletOut(BaseModel):
     """A branch or shop documents are recorded against (decision 108)."""
 
-    id: uuid.UUID
+    code: str  # what a run or document names it by: the accounting system's own ID
     name: str
     is_primary: bool
 
@@ -248,7 +248,7 @@ def accounting_status(
         )
         or 0,
         outlets=[
-            OutletOut(id=o.id, name=o.name, is_primary=o.is_primary)
+            OutletOut(code=o.external_id, name=o.name, is_primary=o.is_primary)
             for o in session.scalars(
                 select(Outlet)
                 .where(

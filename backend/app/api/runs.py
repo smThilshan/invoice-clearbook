@@ -21,6 +21,7 @@ from app.core.db import get_session
 from app.domain.enums import DocumentStatus, DocumentType
 from app.models import Client, Run, RunStatus
 from app.pipeline.folders import InboxError
+from app.pipeline.outlets import OutletError, outlet_for_run
 from app.services.clients import get_client
 from app.services.places import find_place
 from app.services.runs import (
@@ -44,6 +45,12 @@ from app.services.uploads import UploadedFile, UploadError, start_upload_run
 router = APIRouter(prefix="/runs", tags=["runs"])
 
 
+_OUTLET_HELP = (
+    "Decision 108: the outlet (its code, GET /clients/{id}/accounting) every document of the run "
+    "belongs to; null = chosen on each document"
+)
+
+
 class RunCreate(BaseModel):
     client_id: str
     place: str | None = Field(
@@ -57,6 +64,7 @@ class RunCreate(BaseModel):
         description="Confirmed on the Run screen; null = no folder date. "
         "Left out: read from the folder name.",
     )
+    outlet: str | None = Field(default=None, description=_OUTLET_HELP)
 
 
 class RunAccepted(BaseModel):
@@ -64,6 +72,7 @@ class RunAccepted(BaseModel):
     status: RunStatus
     folder: str
     folder_date: date | None
+    outlet: str | None = None  # every document's outlet (decision 108); None = chosen on each
 
 
 class StepTimingsOut(BaseModel):
@@ -182,17 +191,17 @@ def create_run(
     try:
         folder_date = body.folder_date if "folder_date" in body.model_fields_set else FROM_FOLDER
         root = find_place(settings, client, body.place).path if body.place else None
+        outlet = _outlet(session, client, body.outlet)
         run = start_run(session, client=client, root=root, folder=body.folder,
                         folder_date=folder_date, today=settings.business_today())  # fmt: skip
+        run.outlet = outlet
         session.commit()
     except InboxError as exc:
         session.rollback()
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
 
     enqueue_scan(str(run.id))  # after commit, so the worker always finds the run
-    return RunAccepted(
-        run_id=run.id, status=run.status, folder=run.folder, folder_date=run.folder_date
-    )
+    return _accepted(run)
 
 
 class UploadAccepted(RunAccepted):
@@ -216,6 +225,7 @@ def upload_run(
     enqueue_scan: Annotated[Callable[[str], object], Depends(get_enqueue_scan)],
     user: UserDep,
     folder_date: Annotated[date | None, Form(description=_DATE_HELP)] = None,
+    outlet: Annotated[str | None, Form(description=_OUTLET_HELP)] = None,
 ) -> UploadAccepted:
     """A folder (or files) chosen on the user's own computer, run like any folder (decision 78)."""
     client = get_client(session, client_id)
@@ -231,9 +241,11 @@ def upload_run(
         UploadedFile(name, file.file, file.size or 0)
         for name, file in zip(names, files, strict=True)
     ]
+    chosen = _outlet(session, client, outlet)  # checked before any file is saved
     try:
         result = start_upload_run(session, settings, client=client, files=uploaded,
                                   folder_date=folder_date, created_by=user.email)  # fmt: skip
+        result.run.outlet = chosen
         session.commit()
     except UploadError as exc:
         session.rollback()
@@ -241,8 +253,7 @@ def upload_run(
 
     enqueue_scan(str(result.run.id))  # after commit, so the worker always finds the run
     run = result.run
-    return UploadAccepted(run_id=run.id, status=run.status, folder=run.folder,
-                          folder_date=run.folder_date, files=result.files,
+    return UploadAccepted(**_accepted(run).model_dump(), files=result.files,
                           skipped=result.skipped)  # fmt: skip
 
 
@@ -255,6 +266,7 @@ class SharePointRunCreate(BaseModel):
         description="Confirmed on the Run screen; null = no folder date. "
         "Left out: read from the folder's path on SharePoint.",
     )
+    outlet: str | None = Field(default=None, description=_OUTLET_HELP)
 
 
 @router.post("/sharepoint", status_code=status.HTTP_202_ACCEPTED)
@@ -272,19 +284,32 @@ def sharepoint_run(
     if client is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "organization or business not found")
     folder_date = body.folder_date if "folder_date" in body.model_fields_set else FROM_FOLDER
+    outlet = _outlet(session, client, body.outlet)
     try:
         run = start_sharepoint_run(session, settings, client=client, drive_id=body.drive_id,
                                    item_id=body.item_id, folder_date=folder_date,
                                    created_by=user.email, microsoft=microsoft)  # fmt: skip
+        run.outlet = outlet
         session.commit()
     except SharePointError as exc:
         session.commit()  # a renewed sign-in is kept; no run was made
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
 
     enqueue_scan(str(run.id))  # after commit, so the worker always finds the run
-    return RunAccepted(
-        run_id=run.id, status=run.status, folder=run.folder, folder_date=run.folder_date
-    )
+    return _accepted(run)
+
+
+def _outlet(session: Session, client: Client, outlet: str | None) -> str | None:
+    try:
+        return outlet_for_run(session, client_id=client.client_id,
+                              provider=client.accounting_provider, outlet=outlet)  # fmt: skip
+    except OutletError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+
+
+def _accepted(run: Run) -> RunAccepted:
+    return RunAccepted(run_id=run.id, status=run.status, folder=run.folder,
+                       folder_date=run.folder_date, outlet=run.outlet)  # fmt: skip
 
 
 @router.get("/{run_id}")

@@ -220,6 +220,8 @@ def test_sync_brings_in_the_outlets_and_the_company_lists_its_active_ones(
         ("Al Catraz", False),
         ("Marina", False),
     ]
+    options = api.get(f"/clients/{CLIENT}/coding-options").json()
+    assert [o["label"] for o in options["outlets"]] == ["Head Office", "Al Catraz", "Marina"]
 
 
 def test_an_outlet_gone_from_zoho_is_made_inactive_never_deleted(
@@ -235,6 +237,8 @@ def test_an_outlet_gone_from_zoho_is_made_inactive_never_deleted(
 
     assert synced["deactivated"] == 1
     assert [o["name"] for o in status["outlets"]] == ["Head Office"]
+    options = api.get(f"/clients/{CLIENT}/coding-options").json()
+    assert options["outlets"] == []  # one outlet: none is chosen, the box stays hidden
     assert session.scalar(select(func.count()).select_from(Outlet)) == 2  # kept, inactive
 
 

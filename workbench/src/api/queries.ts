@@ -295,7 +295,8 @@ export function useUploadRun() {
       files: ChosenFile[]
       folderDate: string | null
       onProgress: (fraction: number) => void
-    }) => uploadRun(upload.clientId, upload.files, upload.folderDate, upload.onProgress),
+      outlet?: string | null
+    }) => uploadRun(upload.clientId, upload.files, upload.folderDate, upload.onProgress, upload.outlet ?? null),
     onSuccess: () => void client.invalidateQueries({ queryKey: queryKeys.openRuns }),
   })
 }

@@ -310,6 +310,18 @@
             "description": "Confirmed on the Run screen; left out = no folder date",
             "title": "Folder Date"
           },
+          "outlet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decision 108: the outlet (its code, GET /clients/{id}/accounting) every document of the run belongs to; null = chosen on each document",
+            "title": "Outlet"
+          },
           "paths": {
             "description": "JSON list: each file's path inside the chosen folder, in the order of `files`",
             "title": "Paths",
@@ -458,6 +470,14 @@
               "$ref": "#/components/schemas/AccountOption"
             },
             "title": "Accounts",
+            "type": "array"
+          },
+          "outlets": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/OutletOption"
+            },
+            "title": "Outlets",
             "type": "array"
           },
           "paid_through": {
@@ -1481,6 +1501,17 @@
             "description": "Credit/debit notes: number of the invoice being adjusted.",
             "title": "Original Invoice Ref"
           },
+          "outlet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outlet"
+          },
           "paid_through": {
             "anyOf": [
               {
@@ -1686,6 +1717,17 @@
             ],
             "description": "Credit/debit notes: number of the invoice being adjusted.",
             "title": "Original Invoice Ref"
+          },
+          "outlet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outlet"
           },
           "paid_through": {
             "anyOf": [
@@ -2240,12 +2282,29 @@
         "title": "OpenRun",
         "type": "object"
       },
+      "OutletOption": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label"
+        ],
+        "title": "OutletOption",
+        "type": "object"
+      },
       "OutletOut": {
         "description": "A branch or shop documents are recorded against (decision 108).",
         "properties": {
-          "id": {
-            "format": "uuid",
-            "title": "Id",
+          "code": {
+            "title": "Code",
             "type": "string"
           },
           "is_primary": {
@@ -2258,7 +2317,7 @@
           }
         },
         "required": [
-          "id",
+          "code",
           "name",
           "is_primary"
         ],
@@ -2780,6 +2839,17 @@
             ],
             "title": "Folder Date"
           },
+          "outlet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outlet"
+          },
           "run_id": {
             "format": "uuid",
             "title": "Run Id",
@@ -2822,6 +2892,18 @@
             ],
             "description": "Confirmed on the Run screen; null = no folder date. Left out: read from the folder name.",
             "title": "Folder Date"
+          },
+          "outlet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decision 108: the outlet (its code, GET /clients/{id}/accounting) every document of the run belongs to; null = chosen on each document",
+            "title": "Outlet"
           },
           "place": {
             "anyOf": [
@@ -3272,6 +3354,18 @@
           "item_id": {
             "title": "Item Id",
             "type": "string"
+          },
+          "outlet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decision 108: the outlet (its code, GET /clients/{id}/accounting) every document of the run belongs to; null = chosen on each document",
+            "title": "Outlet"
           }
         },
         "required": [
@@ -3690,6 +3784,17 @@
               }
             ],
             "title": "Folder Date"
+          },
+          "outlet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outlet"
           },
           "run_id": {
             "format": "uuid",

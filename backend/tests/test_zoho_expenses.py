@@ -448,3 +448,22 @@ def test_zoho_refusing_the_update_leaves_the_expense_sent() -> None:
 
     assert (posted.external_id, progress["cleared"]) == ("4800", False)
     assert zoho.expenses[0]["reference_number"] == f"72175 {OURS}"
+
+
+def test_an_expense_goes_to_its_outlets_location_and_keeps_it_when_cleared() -> None:
+    zoho = FakeZoho()
+
+    send(zoho, replace(EXPENSE, location="1579923000000223050"))
+
+    [created] = zoho.posted("expenses")
+    assert created["location_id"] == "1579923000000223050"  # decision 108
+    assert all(body["location_id"] == "1579923000000223050" for body in zoho.put("expenses/4800"))
+
+
+def test_an_expense_without_an_outlet_names_no_location() -> None:
+    zoho = FakeZoho()
+
+    send(zoho)
+
+    [created] = zoho.posted("expenses")
+    assert "location_id" not in created

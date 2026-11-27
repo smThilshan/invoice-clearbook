@@ -34,6 +34,7 @@ from app.domain.enums import (
 from app.models import Client
 from app.pipeline import coding
 from app.pipeline.folders import InboxError, folder_date_from_path
+from app.pipeline.outlets import CHOOSES, load_outlets
 from app.services.clients import (
     ClientError,
     add_client,
@@ -154,6 +155,11 @@ class PaymentAccountOption(BaseModel):
     group: str  # as the accounting system's own list groups it: "Cash", "Bank", "Equity"
 
 
+class OutletOption(BaseModel):
+    code: str  # the value stored
+    label: str
+
+
 class CodingOptions(BaseModel):
     """What the review form may choose from: built from the client's active master data
     (rule 14), purchase accounts only; and the accounts an expense may be paid through
@@ -162,6 +168,8 @@ class CodingOptions(BaseModel):
     accounts: list[AccountOption]
     tax_types: list[TaxOption]
     paid_through: list[PaymentAccountOption]
+    # Decision 108: the outlets a document may belong to; empty = none is chosen (none or one).
+    outlets: list[OutletOption] = []
 
 
 @router.get("")
@@ -361,6 +369,7 @@ def get_coding_options(
     chart = coding.load_chart(
         session, client_id=client.client_id, provider=client.accounting_provider
     )
+    outlets = load_outlets(session, client_id=client.client_id, provider=client.accounting_provider)
     return CodingOptions(
         accounts=[
             AccountOption(code=a.code, name=a.name, account_class=a.account_class, label=a.label)
@@ -372,6 +381,9 @@ def get_coding_options(
             for a in sorted(chart.payment_accounts(), key=lambda a: (a.pays or "", a.label))
             if a.pays
         ],
+        outlets=[OutletOption(code=code, label=name) for code, name in outlets.items()]
+        if len(outlets) >= CHOOSES
+        else [],
     )
 
 

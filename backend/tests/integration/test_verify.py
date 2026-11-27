@@ -38,6 +38,7 @@ from app.models import (
     Document,
     Extraction,
     LedgerAccount,
+    Outlet,
     Run,
     VendorMapping,
 )
@@ -585,3 +586,53 @@ def test_the_paid_through_account_is_never_the_model_s_correction(
 
     fields = {c.field for c in session.scalars(select(Correction))}
     assert "paid_through" not in fields
+
+
+# --- outlets (decision 108) -----------------------------------------------------------------
+
+
+def has_outlets(session: Session, *names: str) -> None:
+    """The company's outlets (MANUAL master data here), the first its main one; IDs "o-" + name."""
+    session.add_all(
+        Outlet(client_id=CLIENT, provider=AccountingProvider.MANUAL, external_id=f"o-{name}",
+               name=name, is_primary=number == 0)
+        for number, name in enumerate(names)
+    )  # fmt: skip
+    session.flush()
+
+
+def test_every_document_of_a_run_gets_the_runs_outlet(
+    session: Session, storage: LocalStorage
+) -> None:
+    has_outlets(session, "Head Office", "Marina", "Al Catraz")
+    doc = extracted(session, storage, bill())
+    session.get_one(Run, doc.run_id).outlet = "o-Marina"
+
+    verify(session, storage, doc)
+
+    assert doc.invoice is not None and doc.invoice["outlet"] == "o-Marina"
+    assert not codes(doc) & {"outlet_missing", "outlet_invalid"}
+
+
+def test_without_an_outlet_for_the_run_the_document_waits_for_one(
+    session: Session, storage: LocalStorage
+) -> None:
+    has_outlets(session, "Head Office", "Marina", "Al Catraz")
+    doc = extracted(session, storage, bill())
+
+    verify(session, storage, doc)
+
+    assert "outlet_missing" in codes(doc)
+    assert doc.queue is QueueCategory.EXCEPTION  # Approve waits until one is chosen
+
+
+def test_a_company_with_one_outlet_is_checked_as_before(
+    session: Session, storage: LocalStorage
+) -> None:
+    has_outlets(session, "Head Office")
+    doc = extracted(session, storage, bill())
+
+    verify(session, storage, doc)
+
+    assert doc.invoice is not None and doc.invoice["outlet"] is None
+    assert not codes(doc) & {"outlet_missing", "outlet_invalid"}

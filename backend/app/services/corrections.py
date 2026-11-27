@@ -29,11 +29,12 @@ from app.models import Correction, Document, Extraction
 from app.pipeline.verify.step import working_copy
 
 # Not the subtotal: worked out from the total and the VAT, never typed (decision 81). Not the
-# paid-through account: chosen by our code or the accountant, never the model's (decision 89).
+# paid-through account or the outlet: chosen by our code or the accountant, never the model's
+# (decisions 89, 108).
 HEADER_FIELDS = tuple(
     name
     for name in Invoice.model_fields
-    if name not in ("lines", "evidence", "subtotal", "paid_through")
+    if name not in ("lines", "evidence", "subtotal", "paid_through", "outlet")
 )
 LINE_VALUE_FIELDS = ("description", "qty", "unit_price", "amount")
 LINE_CODE_FIELDS = ("account_code", "tax_type")  # suggested by coding, not extracted

@@ -190,6 +190,7 @@ def _bill(
     optional = {
         "date": bill.invoice_date.isoformat() if bill.invoice_date else None,
         "due_date": bill.due_date.isoformat() if bill.due_date else None,  # else Zoho's terms
+        "location_id": bill.location,  # decision 108; left out: the organisation's main one
     }
     return body | {name: value for name, value in optional.items() if value}
 

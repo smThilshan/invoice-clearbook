@@ -55,5 +55,8 @@ class Run(UuidPk, ClientScoped, Timestamps, Base):
     remote: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     fetch_total: Mapped[int | None]  # invoice files to fetch; null = not listed yet
     fetched: Mapped[int | None]  # fetched so far; null = nothing to fetch
+    # Decision 108: the outlet every document of this run belongs to (an outlet's external ID),
+    # chosen when it was started; null = chosen on each document.
+    outlet: Mapped[str | None] = mapped_column(String(64))
 
     __table_args__ = (Index(None, "client_id", "folder_date"),)

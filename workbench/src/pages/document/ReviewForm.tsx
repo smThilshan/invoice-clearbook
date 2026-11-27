@@ -334,6 +334,14 @@ export function ReviewForm({
               )}
             />
           </SelectField>
+          {(options?.outlets.length ?? 0) > 0 && (
+            <OutletField
+              control={control}
+              outlets={options?.outlets ?? []}
+              issues={issues.byField.get('outlet')}
+              editable={editable}
+            />
+          )}
           {documentType === 'RECEIPT' && expensesTo && (
             <PaidThroughField
               control={control}
@@ -550,6 +558,45 @@ function PaidThroughField({
         )}
       />
       <p className="text-xs text-muted-foreground">Sent to {system} as an expense paid from this account.</p>
+    </SelectField>
+  )
+}
+
+/** Decision 108: the branch the document belongs to, from the company's outlets in its accounting
+ * system. Shown only when it has two or more; set from the run until the accountant picks one. */
+function OutletField({
+  control,
+  outlets,
+  issues,
+  editable,
+}: {
+  control: Control<FormValues>
+  outlets: CodingOptions['outlets']
+  issues: Issue[] | undefined
+  editable: boolean
+}) {
+  return (
+    <SelectField label={FIELD_LABELS.outlet ?? ''} field="outlet" issues={issues}>
+      <Controller
+        control={control}
+        name="outlet"
+        render={({ field }) => (
+          <Select value={field.value || NONE} disabled={!editable}
+            onValueChange={(v) => field.onChange(v === NONE ? '' : v)}>
+            <SelectTrigger aria-label="Outlet" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NONE}>Not chosen</SelectItem>
+              {outlets.map((o) => (
+                <SelectItem key={o.code} value={o.code}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      />
     </SelectField>
   )
 }

@@ -420,3 +420,23 @@ def test_a_busy_zoho_during_the_update_means_try_again_and_the_bill_is_not_made_
 
     assert len(zoho.posted("bills")) == 1
     assert zoho.bills[0]["reference_number"] == ""
+
+
+def test_a_bill_goes_to_its_outlets_location_and_keeps_it_when_cleared() -> None:
+    zoho = FakeZoho()
+
+    send(zoho, replace(BILL, location="1579923000000223034"))
+
+    [created] = zoho.posted("bills")
+    [cleared] = zoho.put("bills/4700")
+    assert created["location_id"] == "1579923000000223034"  # decision 108
+    assert cleared["location_id"] == "1579923000000223034"  # the update never moves it
+
+
+def test_a_bill_without_an_outlet_names_no_location() -> None:
+    zoho = FakeZoho()
+
+    send(zoho)
+
+    [created] = zoho.posted("bills")
+    assert "location_id" not in created  # Zoho records it against the main one, as before
