@@ -225,6 +225,31 @@ describe('run screen: documents on SharePoint', () => {
     await waitFor(() => expect(api.bodies['POST /runs/sharepoint']).toMatchObject({ outlet: 'o-catraz' }))
   })
 
+  it('takes the outlet from the folder name, and the user can change it (decision 108)', async () => {
+    const api = backend({
+      '/clients/cafe-al-noor/accounting': { ...SYNCED, outlets: [
+        { code: 'o-head', name: 'Head Office', is_primary: true },
+        { code: 'o-april', name: 'April 11', is_primary: false },
+        { code: 'o-catraz', name: 'Al Catraz', is_primary: false },
+      ] },
+    })  // prettier-ignore
+    const user = userEvent.setup()
+    renderApp('/run')
+
+    await pickClient(user)
+    await browseTo(user, 'April', 'April 11')  // the path names the outlet "April 11"
+    const outlet = await screen.findByRole('combobox', { name: 'Outlet' })
+    expect(outlet).toHaveTextContent('April 11')
+    expect(screen.getByTestId('outlet-hint')).toHaveTextContent('Taken from the folder name.')
+    await user.click(outlet)
+    await user.click(await screen.findByRole('option', { name: 'Mixed: choose on each document' }))
+    expect(screen.queryByTestId('outlet-hint')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Run Cafe Al Noor: April 11' }))
+
+    await waitFor(() => expect(api.bodies['POST /runs/sharepoint']).toBeDefined())
+    expect(api.bodies['POST /runs/sharepoint']).not.toHaveProperty('outlet')  // the user's "Mixed" wins
+  })
+
   it('runs a folder with sub-folders, saying the run takes everything inside', async () => {
     const api = backend()
     const user = userEvent.setup()
@@ -616,6 +641,26 @@ describe('run screen: documents on my computer', () => {
     await user.click(await screen.findByRole('option', { name: 'Marina' }))
     expect(screen.getByLabelText('Run summary')).toHaveTextContent('OutletMarina')
     await user.click(screen.getByRole('button', { name: 'Upload and run Cafe Al Noor: October 2026' }))
+
+    await waitFor(() => expect(FakeUpload.sent).toHaveLength(1))
+    expect(FakeUpload.sent[0]?.form.get('outlet')).toBe('o-marina')
+  })
+
+  it('takes the outlet from the chosen folder on this computer and sends it', async () => {
+    backend({
+      '/folders/date': { date: '2026-10-31' },
+      '/clients/cafe-al-noor/accounting': { ...SYNCED, outlets: [
+        { code: 'o-head', name: 'Head Office', is_primary: true },
+        { code: 'o-marina', name: 'Marina', is_primary: false },
+      ] },
+    })  // prettier-ignore
+    const user = userEvent.setup()
+    renderApp('/run')
+    await chooseFolder(user, [chosen('Marina/October 2026/bill.pdf', 2048), chosen('Marina/October 2026/milk.jpg', 2048)])
+
+    expect(await screen.findByRole('combobox', { name: 'Outlet' })).toHaveTextContent('Marina')
+    expect(screen.getByLabelText('Run summary')).toHaveTextContent('OutletMarina')
+    await user.click(screen.getByRole('button', { name: 'Upload and run Cafe Al Noor: Marina' }))
 
     await waitFor(() => expect(FakeUpload.sent).toHaveLength(1))
     expect(FakeUpload.sent[0]?.form.get('outlet')).toBe('o-marina')

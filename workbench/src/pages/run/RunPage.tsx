@@ -29,6 +29,7 @@ import { type Choice, formatBytes, tooMuch } from '@/lib/chosenFiles'
 import { isIsoDate } from '@/lib/dates'
 import { blocksRun, readinessOf } from '@/lib/readiness'
 import { formatDate } from '@/lib/labels'
+import { outletInPaths } from '@/lib/outlets'
 import { lastTrail, rememberClient, rememberTrail } from '@/lib/remember'
 import { isStep, type Step } from '@/lib/sharePoint'
 import { formatDuration } from '@/lib/timings'
@@ -72,10 +73,10 @@ export function RunPage() {
   const [trail, setTrail] = useState<Step[]>([])
   const [date, setDate] = useState('')
   // Decision 108: the outlet every document of the run belongs to; '' = chosen on each document.
-  const [outlet, setOutlet] = useState('')
+  // null = not chosen by the user: the one the folder names, if any.
+  const [outletChoice, setOutletChoice] = useState<string | null>(null)
   const outlets = accounting.data?.outlets ?? []
   const choosesOutlet = outlets.length >= 2
-  const outletName = outlets.find((o) => o.code === outlet)?.name
   const dateOk = date === '' || isIsoDate(date) // a half-typed date never starts a run
   const sharePoint = useSharePointStatus()
   usePageTitle('Run')
@@ -100,11 +101,16 @@ export function RunPage() {
   const ready = source === 'sharepoint' ? sharePointReady && current !== undefined && !tooBig : choice !== undefined
   const chosenName = choice ? choice.folder || `${choice.invoices.length} chosen files` : ''
   const trailName = trail.map((step) => step.name).join(' / ')
+  const folderPaths =
+    source === 'sharepoint' ? [trailName, current?.path ?? ''] : (choice?.invoices.map((c) => c.path) ?? [])
+  const fromFolder = choosesOutlet ? outletInPaths(folderPaths, outlets) : undefined
+  const outlet = outletChoice ?? fromFolder ?? ''
+  const outletName = outlets.find((o) => o.code === outlet)?.name
 
   function adopt(chosen: Client) {
     const saved = lastTrail(chosen.client_id, isStep) ?? []
     setClient(chosen)
-    setOutlet('')
+    setOutletChoice(null)
     setTrail(saved)
     if (source === 'sharepoint') setDate(dateOf(saved))
   }
@@ -136,6 +142,7 @@ export function RunPage() {
   function choose(chosen: Choice) {
     latestChoice.current = chosen
     setChoice(chosen)
+    setOutletChoice(null) // another folder: the outlet it names, if any
     setChoiceDate(null)
     setDate('')
     uploadRun.reset()
@@ -152,6 +159,7 @@ export function RunPage() {
 
   function goTo(next: Step[]) {
     setTrail(next)
+    setOutletChoice(null) // another folder: the outlet it names, if any
     setDate(dateOf(next))
     startRun.reset()
     if (client) rememberTrail(client.client_id, next)
@@ -290,7 +298,7 @@ export function RunPage() {
           </CardHeader>
           <CardContent className="space-y-2">
             <div className="w-72">
-              <Select value={outlet || MIXED} onValueChange={(v) => setOutlet(v === MIXED ? '' : v)}>
+              <Select value={outlet || MIXED} onValueChange={(v) => setOutletChoice(v === MIXED ? '' : v)}>
                 <SelectTrigger aria-label="Outlet" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
@@ -304,6 +312,11 @@ export function RunPage() {
                 </SelectContent>
               </Select>
             </div>
+            {outletChoice === null && fromFolder && (
+              <p className="text-sm text-muted-foreground" data-testid="outlet-hint">
+                Taken from the folder name.
+              </p>
+            )}
           </CardContent>
         </Card>
       )}
