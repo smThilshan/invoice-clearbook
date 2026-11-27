@@ -8,8 +8,9 @@ that applies wins:
 1. The accountant's own choice for the document (`verified_fields`): never chosen again.
 2. The outlet chosen for the run the document came in with.
 
-None: an error, so the accountant picks one before approving. A choice that is no longer one of
-the company's active outlets (closed in the accounting system): an error too.
+None: a choice to make (decision 111), so the accountant picks one before approving. A choice
+that is no longer one of the company's active outlets (closed in the accounting system): an
+error.
 """
 
 from sqlalchemy import select
@@ -82,6 +83,6 @@ def choose_outlet(
     if chosen is not None:
         return invoice, []
     return invoice, [
-        Issue("outlet_missing", Severity.ERROR, FIELD,
+        Issue("outlet_missing", Severity.CHOICE, FIELD,
               "Outlet: choose the branch this document belongs to.")
     ]  # fmt: skip

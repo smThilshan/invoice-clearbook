@@ -1418,6 +1418,8 @@ export interface components {
         };
         /** DocumentDetail */
         DocumentDetail: {
+            /** Choices */
+            choices: number;
             /** Cleaned Descriptions */
             cleaned_descriptions: number;
             /** Cleared Vat */
@@ -1505,6 +1507,8 @@ export interface components {
         DocumentStatus: "CAPTURED" | "READ" | "EXTRACTED" | "VERIFIED" | "IN_REVIEW" | "APPROVED" | "POSTING" | "POSTED" | "SYNCED" | "REJECTED" | "POST_ERROR" | "VOIDED" | "DUPLICATE" | "NON_POSTABLE" | "FAILED";
         /** DocumentSummary */
         DocumentSummary: {
+            /** Choices */
+            choices: number;
             /** Client Id */
             client_id: string;
             /**
@@ -1776,7 +1780,7 @@ export interface components {
              * Severity
              * @enum {string}
              */
-            severity: "ERROR" | "WARNING";
+            severity: "ERROR" | "WARNING" | "CHOICE";
             /** Suggestion */
             suggestion?: string | null;
         };

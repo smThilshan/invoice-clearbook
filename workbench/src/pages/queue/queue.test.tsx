@@ -29,6 +29,7 @@ function doc(id: string, changes: Partial<DocumentSummary> = {}): DocumentSummar
     currency: 'AED',
     errors: 0,
     warnings: 0,
+    choices: 0,
     created_at: '2026-10-21T08:00:00Z',
     sending: null,
     external_url: null,
@@ -281,6 +282,15 @@ describe('review queue', () => {
     expect(within(categories).getByRole('button', { name: /^All/ })).toHaveTextContent('All7')
     expect(within(categories).getByRole('button', { name: /^Exception/ })).toHaveTextContent('Exception3')
     expect(within(categories).getByRole('button', { name: /^Ready/ })).toHaveTextContent('Ready0')
+  })
+
+  it('counts a choice still to make apart from errors, in blue (decision 111)', async () => {
+    backend({ ...PAGE, documents: [doc('c1', { choices: 1 })] })
+    renderApp('/queue?client=cafe-al-noor')
+
+    const row = (await screen.findAllByRole('row'))[1] as HTMLElement
+    expect(within(row).getByText('1 to choose')).toHaveClass('text-info')
+    expect(row).not.toHaveTextContent('error')
   })
 
   it('searches by supplier or number, kept in the address', async () => {

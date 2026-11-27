@@ -40,13 +40,16 @@ from app.services.review import NotEditableError, ReviewError
 
 
 class ApprovalBlockedError(ReviewError):
-    """The re-check found errors: approve after fixing them."""
+    """The re-check found errors, or choices still to make (decision 111): approve after."""
 
-    def __init__(self, errors: int) -> None:
+    def __init__(self, errors: int, choices: int = 0) -> None:
         super().__init__(
             f"{errors} error{'s' if errors != 1 else ''} must be fixed before approval"
+            if errors
+            else f"{choices} choice{'s' if choices != 1 else ''} to make before approval"
         )
         self.errors = errors
+        self.choices = choices
 
 
 class NotHeldError(ReviewError):
@@ -75,8 +78,9 @@ def approve_document(
         raise NotEditableError(document.status)
     assessment = recheck_document(session, storage, document, settings=settings, today=today)
     invoice = working_copy(document)
-    if assessment.errors or invoice is None:
-        raise ApprovalBlockedError(assessment.errors or 1)
+    if assessment.errors or assessment.choices or invoice is None:
+        blocked = assessment.errors or (0 if assessment.choices else 1)
+        raise ApprovalBlockedError(blocked, assessment.choices)
 
     sync_corrections(session, document, corrected_by=actor)
     summary = {"queue": assessment.queue.value, "warnings": assessment.warnings}

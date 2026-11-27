@@ -638,6 +638,10 @@
       },
       "DocumentDetail": {
         "properties": {
+          "choices": {
+            "title": "Choices",
+            "type": "integer"
+          },
           "cleaned_descriptions": {
             "title": "Cleaned Descriptions",
             "type": "integer"
@@ -928,6 +932,7 @@
           "currency",
           "errors",
           "warnings",
+          "choices",
           "created_at",
           "sending",
           "external_url",
@@ -976,6 +981,10 @@
       },
       "DocumentSummary": {
         "properties": {
+          "choices": {
+            "title": "Choices",
+            "type": "integer"
+          },
           "client_id": {
             "title": "Client Id",
             "type": "string"
@@ -1139,6 +1148,7 @@
           "currency",
           "errors",
           "warnings",
+          "choices",
           "created_at",
           "sending",
           "external_url",
@@ -1949,7 +1959,8 @@
           "severity": {
             "enum": [
               "ERROR",
-              "WARNING"
+              "WARNING",
+              "CHOICE"
             ],
             "title": "Severity",
             "type": "string"

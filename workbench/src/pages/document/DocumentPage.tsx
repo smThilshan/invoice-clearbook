@@ -68,7 +68,7 @@ import {
 import { formatDuration, workMs } from "@/lib/timings";
 import { usePageTitle } from "@/lib/usePageTitle";
 
-import { toInvoiceInput } from "./formModel";
+import { FIELD_LABELS, toInvoiceInput } from "./formModel";
 import { type Highlight, PageViewer } from "./PageViewer";
 import { RejectDialog } from "./RejectDialog";
 import { type FieldTarget, ReviewForm, type ReviewSubmit } from "./ReviewForm";
@@ -269,7 +269,9 @@ export function DocumentPage() {
                           ? "Save your changes first"
                           : doc.errors > 0
                             ? "Fix the errors first"
-                            : null
+                            : doc.choices > 0
+                              ? choiceFirst(doc)
+                              : null
                       }
                       pending={approve.isPending}
                       label={next ? "Approve & next" : "Approve"}
@@ -330,6 +332,14 @@ function useExpensesTo(clientId: string): string | undefined {
   if (!accounting?.connected || accounting.expenses_blocked || client?.expenses_sent_as !== "EXPENSE")
     return undefined;
   return accounting.provider_name ?? "the accounting system";
+}
+
+/** Decision 111: what is still to choose before Approve, e.g. "Choose Paid through first". */
+function choiceFirst(doc: DocumentDetail): string {
+  const labels = doc.issues
+    .filter((issue) => issue.severity === "CHOICE")
+    .map((issue) => FIELD_LABELS[issue.field ?? ""] ?? "the missing values");
+  return `Choose ${[...new Set(labels)].join(" and ")} first`;
 }
 
 /** An expense sent as an expense is final there once approved (decision 89): said by Approve. */
@@ -616,6 +626,7 @@ function Header({
       <span className="text-sm text-muted-foreground">
         {doc.errors} error{doc.errors === 1 ? "" : "s"} · {doc.warnings} warning
         {doc.warnings === 1 ? "" : "s"}
+        {doc.choices > 0 && ` · ${doc.choices} to choose`}
       </span>
       {doc.timings?.extract_ms != null && (
         <span className="text-sm text-muted-foreground">

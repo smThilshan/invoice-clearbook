@@ -731,8 +731,8 @@ describe('review screen', () => {
 
   it('shows the outlet set from the run, says when one is missing, and saves the one chosen (decision 108)', async () => {
     const missing = detail({
-      errors: 1, warnings: 0, queue: 'EXCEPTION',
-      issues: [{ code: 'outlet_missing', severity: 'ERROR', field: 'outlet',
+      errors: 0, warnings: 0, choices: 1, queue: 'READY',
+      issues: [{ code: 'outlet_missing', severity: 'CHOICE', field: 'outlet',
                  message: 'Outlet: choose the branch this document belongs to.' }],
       invoice: { ...detail().invoice!, outlet: null },
     })  // prettier-ignore
@@ -1267,6 +1267,25 @@ describe('approve', () => {
 
     expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled()
     expect(screen.getByText('Fix the errors first')).toBeInTheDocument()
+  })
+
+  it('shows a choice still to make in blue, not as an error, and names it on Approve (decision 111)', async () => {
+    const choosing = detail({
+      errors: 0, warnings: 0, choices: 1, queue: 'READY', document_type: 'RECEIPT',
+      invoice: { ...detail().invoice!, document_type: 'RECEIPT', paid_through: null },
+      issues: [{ code: 'paid_through_missing', severity: 'CHOICE', field: 'paid_through',
+                 message: 'Paid through: choose the account this expense was paid from (petty cash, a card, an employee ...).' }],
+    })  // prettier-ignore
+    mockApi({ '/health/ready': READY, '/clients': [], [`/documents/${ID}`]: choosing,
+              '/clients/cafe/coding-options': OPTIONS })  // prettier-ignore
+    renderApp(`/documents/${ID}`)
+
+    const summary = await screen.findByRole('region', { name: 'Document issues' })
+    expect(summary).toHaveTextContent('1 to choose · choose before approving')
+    expect(summary).not.toHaveTextContent('error')
+    expect(within(summary).getByLabelText('To choose')).toHaveClass('size-3.5')
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled()
+    expect(screen.getByText('Choose Paid through first')).toBeInTheDocument()
   })
 
   it('asks to save changes before approving', async () => {

@@ -8,9 +8,9 @@ the model (rule 7). The first that applies wins:
 3. The client's default ("usually paid through", set on the Clients page).
 
 Only one of the client's synced payment accounts counts (rule 14); a remembered or default
-account no longer there is passed over. None left: an error, so the accountant picks one before
-approving. A choice that is no longer a payment account (closed, or the master data changed):
-an error too. A chosen account is proven, so it is quiet.
+account no longer there is passed over. None left: a choice to make (decision 111), so the
+accountant picks one before approving. A choice that is no longer a payment account (closed, or
+the master data changed): an error. A chosen account is proven, so it is quiet.
 """
 
 from dataclasses import dataclass
@@ -62,7 +62,7 @@ def choose_paid_through(
     return invoice, [
         Issue(
             "paid_through_missing",
-            Severity.ERROR,
+            Severity.CHOICE,
             FIELD,
             "Paid through: choose the account this expense was paid from (petty cash, a card, "
             "an employee ...).",

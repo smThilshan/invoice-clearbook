@@ -305,8 +305,11 @@ def changed_fields(before: Invoice | None, after: Invoice) -> set[str]:
     return {name for name in fields if getattr(before, name) != getattr(after, name)}
 
 
-def issue_counts(document: Document) -> tuple[int, int]:
-    """(errors, warnings) of the last check."""
+def issue_counts(document: Document) -> tuple[int, int, int]:
+    """(errors, warnings, choices still to make) of the last check (decision 111)."""
     issues = document.issues or []
-    errors = sum(issue.get("severity") == Severity.ERROR for issue in issues)
-    return errors, len(issues) - errors
+
+    def counted(severity: Severity) -> int:
+        return sum(issue.get("severity") == severity for issue in issues)
+
+    return counted(Severity.ERROR), counted(Severity.WARNING), counted(Severity.CHOICE)

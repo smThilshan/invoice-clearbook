@@ -127,6 +127,10 @@ def codes(doc: Document) -> set[str]:
     return {issue["code"] for issue in doc.issues or []}
 
 
+def severity_of(doc: Document, code: str) -> str:
+    return next(issue["severity"] for issue in doc.issues or [] if issue["code"] == code)
+
+
 def test_clean_bill_is_ready_coded_matched_and_in_review(
     session: Session, storage: LocalStorage
 ) -> None:
@@ -546,8 +550,8 @@ def test_an_expense_with_no_account_to_pay_it_cannot_be_approved(
 
     verify(session, storage, doc)
 
-    assert "paid_through_missing" in codes(doc)
-    assert doc.queue is QueueCategory.EXCEPTION
+    assert severity_of(doc, "paid_through_missing") == "CHOICE"  # blocks Approve (decision 111)
+    assert doc.queue is QueueCategory.READY  # a choice to make, not a problem with the document
 
 
 def test_the_suppliers_last_account_comes_first(session: Session, storage: LocalStorage) -> None:
@@ -622,8 +626,8 @@ def test_without_an_outlet_for_the_run_the_document_waits_for_one(
 
     verify(session, storage, doc)
 
-    assert "outlet_missing" in codes(doc)
-    assert doc.queue is QueueCategory.EXCEPTION  # Approve waits until one is chosen
+    assert severity_of(doc, "outlet_missing") == "CHOICE"  # Approve waits until one is chosen
+    assert doc.queue is QueueCategory.READY  # nothing wrong with the document (decision 111)
 
 
 def test_a_company_with_one_outlet_is_checked_as_before(

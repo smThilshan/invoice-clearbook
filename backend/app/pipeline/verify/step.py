@@ -109,6 +109,7 @@ class Assessment:
     errors: int
     warnings: int
     park: bool  # model and title agree it is non-postable (or the accountant said so)
+    choices: int = 0  # still to choose before approval; never a reason for Exception (111)
 
 
 def verify_document(
@@ -369,8 +370,9 @@ def assess(
         issues = _explain_total(storage, document, invoice, pages, issues, settings, context)
 
     errors = sum(issue.severity is Severity.ERROR for issue in issues)
-    warnings = len(issues) - errors
-    queue = (
+    warnings = sum(issue.severity is Severity.WARNING for issue in issues)
+    choices = sum(issue.severity is Severity.CHOICE for issue in issues)
+    queue = (  # by what looks wrong on the document only: a choice to make is not (decision 111)
         QueueCategory.EXCEPTION
         if errors
         else QueueCategory.CHECK
@@ -379,7 +381,7 @@ def assess(
     )
     document.issues = [issue.to_json() for issue in issues]
     document.queue = queue
-    return Assessment(queue, errors, warnings, park)
+    return Assessment(queue, errors, warnings, park, choices)
 
 
 TOTAL_GAP_CODES = frozenset({"lines_sum_mismatch", "total_line"})  # charges explain either

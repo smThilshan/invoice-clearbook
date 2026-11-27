@@ -57,7 +57,7 @@ class ChargeOut(BaseModel):
 
 class IssueOut(BaseModel):
     code: str
-    severity: Literal["ERROR", "WARNING"]
+    severity: Literal["ERROR", "WARNING", "CHOICE"]  # CHOICE: still to choose (decision 111)
     field: str | None
     message: str
     suggestion: str | None = None  # the value printed on the document, to offer in review
@@ -90,6 +90,7 @@ class DocumentSummary(BaseModel):
     currency: str | None
     errors: int
     warnings: int
+    choices: int  # still to choose before approval (paid through, outlet): not a problem (111)
     created_at: datetime
     sending: SendingOut | None  # None: not approved (yet or any more)
     external_url: str | None  # posted: the document in the accounting system's screens (70)
@@ -565,7 +566,7 @@ def _summaries(session: Session, documents: Sequence[Document]) -> list[Document
 def _summary_fields(
     document: Document, invoice: Invoice | None, sent: posting.Sending | None, link: str | None
 ) -> dict[str, Any]:
-    errors, warnings = review.issue_counts(document)
+    errors, warnings, choices = review.issue_counts(document)
     return {
         "sending": SendingOut(**asdict(sent)) if sent else None,
         "external_url": link,
@@ -587,6 +588,7 @@ def _summary_fields(
         "currency": invoice.currency if invoice else None,
         "errors": errors,
         "warnings": warnings,
+        "choices": choices,
         "created_at": document.created_at,
     }
 

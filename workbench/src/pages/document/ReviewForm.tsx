@@ -1,4 +1,4 @@
-import { Check, CircleAlert, Plus, Save, Trash2, TriangleAlert } from 'lucide-react'
+import { Check, CircleAlert, CircleDot, Plus, Save, Trash2, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import {
   Controller,
@@ -674,17 +674,18 @@ const LINE_FIELD_LABELS: Record<string, string> = {
   tax_type: 'VAT',
 }
 
+/** Errors red, warnings amber; a choice still to make (decision 111) blue: nothing is wrong. */
+const ISSUE_LOOK = {
+  ERROR: { Icon: CircleAlert, color: 'text-destructive', label: 'Error' },
+  WARNING: { Icon: TriangleAlert, color: 'text-warning', label: 'Warning' },
+  CHOICE: { Icon: CircleDot, color: 'text-info', label: 'To choose' },
+} as const
+
 function IssueNote({ issue, prefix, children }: { issue: Issue; prefix?: string; children?: ReactNode }) {
-  const error = issue.severity === 'ERROR'
-  const Icon = error ? CircleAlert : TriangleAlert
+  const { Icon, color, label } = ISSUE_LOOK[issue.severity]
   return (
-    <div
-      className={cn(
-        'flex flex-wrap items-start gap-1.5 text-xs',
-        error ? 'text-destructive' : 'text-warning',
-      )}
-    >
-      <Icon className="mt-0.5 size-3.5 shrink-0" aria-label={error ? 'Error' : 'Warning'} />
+    <div className={cn('flex flex-wrap items-start gap-1.5 text-xs', color)}>
+      <Icon className="mt-0.5 size-3.5 shrink-0" aria-label={label} />
       <span className="flex-1">
         {prefix && <span className="font-medium">{prefix}: </span>}
         {issue.message}
@@ -698,18 +699,26 @@ function IssueNote({ issue, prefix, children }: { issue: Issue; prefix?: string;
  * to the field and focuses it; one about the whole document is shown in full. */
 function IssueSummary({ issues }: { issues: Issue[] }) {
   if (issues.length === 0) return null
-  const sorted = [...issues].sort((a, b) => Number(b.severity === 'ERROR') - Number(a.severity === 'ERROR'))
-  const errors = issues.filter((i) => i.severity === 'ERROR').length
-  const warnings = issues.length - errors
+  const order = { ERROR: 0, CHOICE: 1, WARNING: 2 }
+  const sorted = [...issues].sort((a, b) => order[a.severity] - order[b.severity])
+  const count = (severity: Issue['severity']) => issues.filter((i) => i.severity === severity).length
+  const parts = [
+    { n: count('ERROR'), text: (n: number) => `${n} error${n === 1 ? '' : 's'}`, color: 'text-destructive' },
+    { n: count('CHOICE'), text: (n: number) => `${n} to choose`, color: 'text-info' },
+    { n: count('WARNING'), text: (n: number) => `${n} warning${n === 1 ? '' : 's'}`, color: 'text-warning' },
+  ].filter((part) => part.n > 0)
+  const blocking = count('ERROR') > 0 ? 'errors must be fixed before approving'
+    : count('CHOICE') > 0 ? 'choose before approving' : null
   return (
     <section aria-label="Document issues" className="space-y-2 rounded-lg border p-3">
       <p className="text-sm font-medium">
-        {errors > 0 && <span className="text-destructive">{errors} error{errors === 1 ? '' : 's'}</span>}
-        {errors > 0 && warnings > 0 && ' · '}
-        {warnings > 0 && (
-          <span className="text-warning">{warnings} warning{warnings === 1 ? '' : 's'}</span>
-        )}
-        {errors > 0 && <span className="font-normal text-muted-foreground"> · errors must be fixed before approving</span>}
+        {parts.map((part, i) => (
+          <span key={part.color}>
+            {i > 0 && ' · '}
+            <span className={part.color}>{part.text(part.n)}</span>
+          </span>
+        ))}
+        {blocking && <span className="font-normal text-muted-foreground"> · {blocking}</span>}
       </p>
       <ul className="space-y-1">
         {sorted.map((issue) => (

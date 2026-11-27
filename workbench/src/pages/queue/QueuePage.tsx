@@ -569,7 +569,7 @@ function DocumentTable({
                   {sendingList ? (
                     <SendingCell document={doc} system={system} />
                   ) : (
-                    <IssueCounts errors={doc.errors} warnings={doc.warnings} />
+                    <IssueCounts errors={doc.errors} warnings={doc.warnings} choices={doc.choices} />
                   )}
                 </TableCell>
               </TableRow>
@@ -629,9 +629,10 @@ function SendingCell({ document, system }: { document: DocumentSummary; system: 
   )
 }
 
-/** Errors in red, warnings in amber, one per line so the column stays narrow. */
-function IssueCounts({ errors, warnings }: { errors: number; warnings: number }) {
-  if (!errors && !warnings) return <span className="text-muted-foreground">None</span>
+/** Errors in red, choices still to make in blue (decision 111), warnings in amber, one per line
+ * so the column stays narrow. */
+function IssueCounts({ errors, warnings, choices }: { errors: number; warnings: number; choices: number }) {
+  if (!errors && !warnings && !choices) return <span className="text-muted-foreground">None</span>
   return (
     <span className="flex flex-col text-xs leading-5">
       {errors > 0 && (
@@ -639,6 +640,7 @@ function IssueCounts({ errors, warnings }: { errors: number; warnings: number })
           {errors} error{errors === 1 ? '' : 's'}
         </span>
       )}
+      {choices > 0 && <span className="text-info">{choices} to choose</span>}
       {warnings > 0 && (
         <span className="text-warning">
           {warnings} warning{warnings === 1 ? '' : 's'}

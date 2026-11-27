@@ -340,3 +340,62 @@ def test_approval_decides_once_if_it_goes_as_an_expense(
 
     [row] = outbox_rows(session, doc)
     assert row.sent_as is sent_as
+
+
+# --- a choice still to make (decision 111) ------------------------------------------------
+
+
+def test_an_expense_without_paid_through_is_ready_but_approve_waits_for_the_choice(
+    api: TestClient,  # noqa: F811
+    session: Session,
+    storage: LocalStorage,  # noqa: F811
+) -> None:
+    sends_expenses(session, usual=None)
+    doc = in_review(session, storage)
+    body = ok(patch(api, doc, document_type="RECEIPT"))
+
+    refused = approve(api, doc)
+
+    assert body["queue"] != "EXCEPTION"  # nothing is wrong with the document
+    assert (body["errors"], body["choices"]) == (0, 1)
+    [choice] = [i for i in body["issues"] if i["code"] == "paid_through_missing"]
+    assert choice["severity"] == "CHOICE"
+    assert refused.status_code == 422  # still blocked: Zoho needs the account
+    assert refused.json()["detail"] == "1 choice to make before approval"
+    session.refresh(doc)
+    assert doc.status is S.IN_REVIEW
+    assert outbox_rows(session, doc) == []
+    listed = ok(api.get("/documents", params={"client_id": CLIENT}))
+    [row] = [d for d in listed["documents"] if d["document_id"] == str(doc.id)]
+    assert (row["errors"], row["choices"]) == (0, 1)
+
+
+def test_once_chosen_the_expense_is_approved(
+    api: TestClient,  # noqa: F811
+    session: Session,
+    storage: LocalStorage,  # noqa: F811
+) -> None:
+    sends_expenses(session, usual=None)
+    doc = in_review(session, storage)
+    ok(patch(api, doc, document_type="RECEIPT"))
+    body = ok(patch(api, doc, paid_through=PETTY_CASH))
+
+    assert body["choices"] == 0
+    assert ok(approve(api, doc))["status"] == "APPROVED"
+
+
+def test_a_paid_through_account_closed_since_is_still_an_error(
+    api: TestClient,  # noqa: F811
+    session: Session,
+    storage: LocalStorage,  # noqa: F811
+) -> None:
+    sends_expenses(session, usual=None)
+    doc = in_review(session, storage)
+    ok(patch(api, doc, document_type="RECEIPT"))
+
+    body = ok(patch(api, doc, paid_through="9999"))  # not a payment account (any more)
+
+    [problem] = [i for i in body["issues"] if i["field"] == "paid_through"]
+    assert (problem["code"], problem["severity"]) == ("paid_through_invalid", "ERROR")
+    assert body["queue"] == "EXCEPTION"
+    assert "must be fixed before approval" in approve(api, doc).json()["detail"]

@@ -176,9 +176,12 @@ export function mapIssues(issues: Issue[]): IssueMap {
   return map
 }
 
-export function worst(issues: Issue[] | undefined): 'ERROR' | 'WARNING' | null {
+export function worst(issues: Issue[] | undefined): Issue['severity'] | null {
   if (!issues?.length) return null
-  return issues.some((issue) => issue.severity === 'ERROR') ? 'ERROR' : 'WARNING'
+  for (const severity of ['ERROR', 'CHOICE', 'WARNING'] as const) {
+    if (issues.some((issue) => issue.severity === severity)) return severity
+  }
+  return null
 }
 
 /** Decision 105: the lines' VAT codes once "Amounts are" changes from `before` to `next`. No VAT:

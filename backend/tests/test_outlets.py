@@ -51,7 +51,7 @@ def test_no_outlet_for_the_run_blocks_approval_until_one_is_chosen() -> None:
 
     assert invoice.outlet is None
     assert codes(issues) == ["outlet_missing"]
-    assert (issues[0].severity, issues[0].field) == (Severity.ERROR, "outlet")  # blocks Approve
+    assert (issues[0].severity, issues[0].field) == (Severity.CHOICE, "outlet")  # blocks Approve
 
 
 def test_a_run_outlet_closed_since_is_not_used() -> None:
