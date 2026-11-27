@@ -229,6 +229,8 @@ def test_a_temporary_refusal_of_the_locations_stops_the_whole_sync(status: int) 
      ("other_current_liability", "gl_output_vat", False, None),
      ("other_expense", "gl_exchange_gain_or_loss", False, None),
      ("other_liability", "gl_dimension_adjustments", False, None),
+     ("other_expense", "", False, None),  # a real organisation: system, no fixed name
+     ("other_liability", "", False, None),
      ("bank", False, False, None), ("cash", False, False, None),
      ("accounts_payable", False, False, None), ("accounts_receivable", False, False, None),
      ("equity", False, False, None), ("payment_clearing", False, False, None),
@@ -244,8 +246,9 @@ def test_lines_take_what_zoho_takes(
         if request.url.path.endswith("/chartofaccounts"):
             return ok({"chartofaccounts": [{
                 "account_id": "1", "account_name": "Made-up", "account_type": account_type,
-                "account_code": "", "is_active": True, "is_system_account": bool(system),
-                "placeholder": system or "gl_made_up",
+                "account_code": "", "is_active": True,
+                "is_system_account": system is not False,
+                "placeholder": system if isinstance(system, str) else "gl_made_up",
             }], "page_context": {"has_more_page": False}})  # fmt: skip
         return FakeZoho()(request)
 

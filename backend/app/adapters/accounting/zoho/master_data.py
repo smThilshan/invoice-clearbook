@@ -65,12 +65,15 @@ LINE_GROUPS = {
     "other_current_liability": "Other Current Liability", "other_liability": "Other Liability",
 }  # fmt: skip
 BILL_LINE_TYPES = frozenset(LINE_GROUPS)
-# Zoho's system accounts it refuses on any line although their type is allowed, by Zoho's own
-# fixed name for them (`placeholder`): tested one by one in Missan Test, 2026-11-27.
+# Zoho's system accounts it refuses on any line although their type is allowed (tested one by
+# one in Missan Test, 2026-11-27): the VAT and excise control accounts, by Zoho's fixed name
+# for them (`placeholder`), and every system account of these types ("Exchange Gain or Loss",
+# "Dimension Adjustments": a real organisation gives them no fixed name).
 REFUSED_ON_LINES = frozenset({
     "gl_input_vat", "gl_input_excise_tax", "gl_output_vat", "gl_output_excise_tax",
     "gl_vat_payable", "gl_exchange_gain_or_loss", "gl_dimension_adjustments",
 })  # fmt: skip
+SYSTEM_REFUSED_TYPES = frozenset({"other_expense", "other_liability"})
 # The account types an expense may be paid through, with the group Zoho's list shows.
 PAID_THROUGH_GROUPS = {
     "cash": "Cash", "bank": "Bank", "credit_card": "Credit Card",
@@ -155,7 +158,9 @@ def _account(a: dict[str, Any]) -> LedgerAccountRecord:
 def for_lines(a: dict[str, Any]) -> bool:
     """Zoho takes this account on a bill or expense line: a line type, and not one of the system
     accounts it refuses ("VAT Payable", "Input VAT", ...)."""
-    refused = bool(a.get("is_system_account")) and a.get("placeholder") in REFUSED_ON_LINES
+    refused = bool(a.get("is_system_account")) and (
+        a.get("placeholder") in REFUSED_ON_LINES or a.get("account_type") in SYSTEM_REFUSED_TYPES
+    )
     return a.get("account_type") in BILL_LINE_TYPES and not refused
 
 
