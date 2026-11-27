@@ -102,7 +102,31 @@ def test_an_account_no_bill_line_may_use_is_never_offered_and_is_an_error() -> N
     assert (chart.usable("4601"), chart.usable("5000"), chart.usable("4000")) == (
         False, True, False)  # fmt: skip
     assert (issue.code, issue.severity) == ("account_not_for_lines", Severity.ERROR)
-    assert issue.message.startswith("Account Petty Cash holds money")
+    assert issue.message.startswith("Account Petty Cash cannot be used on a bill or expense line")
+
+
+def test_a_liability_the_provider_allows_on_lines_is_offered_and_accepted() -> None:
+    """Decision 112: Zoho takes provisions (Other Current Liability) on a line."""
+    grease = Account("4602", "Provision for Grease Trap", AccountClass.LIABILITY,
+                     shows_code=False, for_lines=True)  # fmt: skip
+    chart = ChartOfAccounts({**CHART.accounts, "4602": grease}, CHART.tax_codes)
+
+    issues = check_codes(invoice(lines=[line("4602")]), chart)
+
+    assert "4602" in {a.code for a in chart.purchase_accounts()}
+    assert not [i for i in issues if i.field == "lines[0].account_code"]
+
+
+def test_without_the_providers_answer_only_expense_and_asset_accounts_are_offered() -> None:
+    """Xero and CSV say nothing per account: a liability stays off the lines, as before."""
+    loan = Account("2100", "Bank Loan", AccountClass.LIABILITY)
+    chart = ChartOfAccounts({**CHART.accounts, "2100": loan}, CHART.tax_codes)
+
+    [issue] = [i for i in check_codes(invoice(lines=[line("2100")]), chart)
+               if i.field == "lines[0].account_code"]  # fmt: skip
+
+    assert not chart.usable("2100")
+    assert issue.code == "account_wrong_class"
 
 
 def test_non_postables_need_no_codes() -> None:

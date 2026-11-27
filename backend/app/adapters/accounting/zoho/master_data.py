@@ -2,8 +2,12 @@
 
 - Accounts: Zoho's account code is optional (none in a new organisation); an account without one
   is referenced by its Zoho ID, which is never shown (`CODE_IS_REFERENCE`).
-- Bill lines take only expense and asset accounts: cash, bank, receivable, payable and tax
-  accounts are marked `NOT_FOR_LINES` (Zoho: "Involved account types are not applicable").
+- Lines (bills and expenses) take what Zoho accepts, tested type by type in Missan Test on
+  2026-11-27 (decision 112): expense, cost of goods sold, asset and liability accounts (the
+  provisions accountants book against). Zoho refuses bank, cash, receivable, payable, equity,
+  payment clearing and its own system accounts ("Involved account types are not applicable"),
+  stock without an item, and income on an expense; those, and income (never a purchase here),
+  are marked `NOT_FOR_LINES`. Each account carries the group Zoho lists it under.
 - Expenses are paid through cash, bank, card, current asset or liability and equity accounts,
   never a VAT or tax account (Zoho refuses Input VAT; tested 2026-11-09): marked `PAYS` with the
   group Zoho's "Paid Through" list shows them under (decision 89).
@@ -22,6 +26,8 @@ from typing import Any
 
 from app.adapters.accounting.base import (
     CODE_IS_REFERENCE,
+    LINE_GROUP,
+    LINE_GROUP_ORDER,
     NOT_FOR_LINES,
     PAYS,
     ContactRecord,
@@ -46,11 +52,17 @@ _CLASSES = {
         "non_current_liability", "loans_and_borrowing",
     },
 }  # fmt: skip
-# The account types a bill line may use; asset types Zoho refuses there are left out.
-BILL_LINE_TYPES = frozenset({
-    "expense", "cost_of_goods_sold", "other_expense", "fixed_asset", "other_asset",
-    "other_current_asset", "intangible_asset", "non_current_asset", "stock",
-})  # fmt: skip
+# The account types a line (bill or expense) may use, in the order and with the names Zoho's
+# own account list groups them under. Tested in Missan Test, 2026-11-27 (decision 112); types
+# not seen there are left out until tested.
+LINE_GROUPS = {
+    "expense": "Expense", "cost_of_goods_sold": "Cost Of Goods Sold",
+    "other_expense": "Other Expense", "other_current_asset": "Other Current Asset",
+    "fixed_asset": "Fixed Asset", "other_asset": "Other Asset",
+    "intangible_asset": "Intangible Asset", "non_current_asset": "Non Current Asset",
+    "other_current_liability": "Other Current Liability", "other_liability": "Other Liability",
+}  # fmt: skip
+BILL_LINE_TYPES = frozenset(LINE_GROUPS)
 # The account types an expense may be paid through, with the group Zoho's list shows.
 PAID_THROUGH_GROUPS = {
     "cash": "Cash", "bank": "Bank", "credit_card": "Credit Card",
@@ -124,10 +136,18 @@ def _account(a: dict[str, Any]) -> LedgerAccountRecord:
         raw={
             "account_type": a.get("account_type"),
             CODE_IS_REFERENCE: not code,
-            NOT_FOR_LINES: a.get("account_type") not in BILL_LINE_TYPES,
+            NOT_FOR_LINES: not for_lines(a),
+            LINE_GROUP: LINE_GROUPS.get(a.get("account_type") or ""),
+            LINE_GROUP_ORDER: list(LINE_GROUPS).index(a["account_type"]) if for_lines(a) else None,
             PAYS: _paid_through_group(a),
         },
     )
+
+
+def for_lines(a: dict[str, Any]) -> bool:
+    """Zoho takes this account on a bill or expense line: a line type, never a system account
+    ("VAT Payable", "Exchange Gain or Loss": refused even where their type is allowed)."""
+    return a.get("account_type") in BILL_LINE_TYPES and not a.get("is_system_account")
 
 
 def _paid_through_group(a: dict[str, Any]) -> str | None:

@@ -22,6 +22,10 @@
             "title": "Code",
             "type": "string"
           },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -35,7 +39,8 @@
           "code",
           "name",
           "account_class",
-          "label"
+          "label",
+          "group"
         ],
         "title": "AccountOption",
         "type": "object"

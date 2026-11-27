@@ -22,7 +22,13 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.adapters.accounting.base import CODE_IS_REFERENCE, NOT_FOR_LINES, PAYS
+from app.adapters.accounting.base import (
+    CODE_IS_REFERENCE,
+    LINE_GROUP,
+    LINE_GROUP_ORDER,
+    NOT_FOR_LINES,
+    PAYS,
+)
 from app.adapters.llm import ExtractionClient, ExtractionError, ExtractionRequest
 from app.domain.enums import (
     AccountClass,
@@ -67,8 +73,12 @@ class Account:
     name: str
     account_class: AccountClass
     shows_code: bool = True  # False: the code is the provider's ID, not a number to show
-    for_lines: bool = True  # False: the provider refuses it on a bill line (cash, bank, tax)
+    # The provider's answer (decision 112): False refuses it on a line (cash, bank, tax), True
+    # allows it whatever its class (a provision); None = not said: expense and asset only.
+    for_lines: bool | None = None
     pays: str | None = None  # an expense may be paid through it: its group ("Cash"; dec. 89)
+    group: str | None = None  # the group the provider's own list shows it under
+    group_order: int | None = None  # that group's place in the provider's list
 
     @property
     def label(self) -> str:
@@ -89,8 +99,11 @@ class ChartOfAccounts:
     def usable(self, code: str | None) -> bool:
         """An active expense or asset account the accounting system takes on a bill line."""
         account = self.accounts.get(code or "")
-        return bool(account and account.for_lines
-                    and account.account_class in PURCHASE_ACCOUNT_CLASSES)  # fmt: skip
+        if account is None:
+            return False
+        if account.for_lines is None:  # the provider did not say: expense and asset only
+            return account.account_class in PURCHASE_ACCOUNT_CLASSES
+        return account.for_lines
 
     def payment_accounts(self) -> list[Account]:
         """The accounts an expense may be paid through (decision 89), as the provider groups
@@ -130,6 +143,11 @@ class CodingResult:
         return invoice.model_copy(update={"lines": coded})
 
 
+def _for_lines(raw: dict[str, object]) -> bool | None:
+    """The provider's answer for lines (decision 112); None when it did not say."""
+    return None if NOT_FOR_LINES not in raw else not raw[NOT_FOR_LINES]
+
+
 def load_chart(
     session: Session, *, client_id: str, provider: AccountingProvider
 ) -> ChartOfAccounts:
@@ -139,8 +157,10 @@ def load_chart(
             account.name,
             account.account_class,
             shows_code=not (account.raw or {}).get(CODE_IS_REFERENCE),
-            for_lines=not (account.raw or {}).get(NOT_FOR_LINES),
+            for_lines=_for_lines(account.raw or {}),
             pays=(account.raw or {}).get(PAYS),
+            group=(account.raw or {}).get(LINE_GROUP),
+            group_order=(account.raw or {}).get(LINE_GROUP_ORDER),
         )
         for account in session.scalars(
             select(LedgerAccount).where(
@@ -152,8 +172,10 @@ def load_chart(
         )
         if account.code
     ]
-    # Numbered accounts in number order, then accounts without a number by name.
-    rows.sort(key=lambda a: (not a.shows_code, a.code if a.shows_code else a.name.casefold()))
+    # In the provider's groups, in its order (decision 112); in each, numbered accounts in number
+    # order, then accounts without a number by name.
+    rows.sort(key=lambda a: (a.group_order if a.group_order is not None else 99, not a.shows_code,
+                             a.code if a.shows_code else a.name.casefold()))  # fmt: skip
     accounts = {account.code: account for account in rows}
     tax_codes: dict[TaxType, str] = {}
     for rate in session.scalars(
@@ -280,7 +302,18 @@ def check_codes(invoice: Invoice, chart: ChartOfAccounts) -> list[Issue]:
                     f"Account {line.account_code} is not an active account in the master data.",
                 )
             )
-        elif account.account_class not in PURCHASE_ACCOUNT_CLASSES:
+        elif account.for_lines is False:  # the provider refuses it on a line (decision 112)
+            issues.append(
+                Issue(
+                    "account_not_for_lines",
+                    Severity.ERROR,
+                    f"{field}.account_code",
+                    f"Account {account.label} cannot be used on a bill or expense line (bank, "
+                    "cash, receivable, payable, equity, income or a system account): choose "
+                    "another.",
+                )
+            )
+        elif account.for_lines is None and account.account_class not in PURCHASE_ACCOUNT_CLASSES:
             issues.append(
                 Issue(
                     "account_wrong_class",
@@ -288,16 +321,6 @@ def check_codes(invoice: Invoice, chart: ChartOfAccounts) -> list[Issue]:
                     f"{field}.account_code",
                     f"Account {account.label} is a {account.account_class.value} "
                     "account; supplier documents use expense or asset accounts.",
-                )
-            )
-        elif not account.for_lines:
-            issues.append(
-                Issue(
-                    "account_not_for_lines",
-                    Severity.ERROR,
-                    f"{field}.account_code",
-                    f"Account {account.label} holds money (cash, bank or tax) and cannot be used "
-                    "on a bill line: choose an expense or asset account.",
                 )
             )
         if line.tax_type is None:

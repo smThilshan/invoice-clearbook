@@ -84,9 +84,10 @@ function detail(changes: Partial<DocumentDetail> = {}): DocumentDetail {
 
 const OPTIONS: CodingOptions = {
   accounts: [
-    { code: '5000', name: 'Food Cost', account_class: 'EXPENSE', label: '5000 Food Cost' },
-    { code: '5010', name: 'Beverage Cost', account_class: 'EXPENSE', label: '5010 Beverage Cost' },
-    { code: '1579923000000000400', name: 'Office Supplies', account_class: 'EXPENSE', label: 'Office Supplies' },
+    { code: '5000', name: 'Food Cost', account_class: 'EXPENSE', label: '5000 Food Cost', group: 'Cost Of Goods Sold' },
+    { code: '5010', name: 'Beverage Cost', account_class: 'EXPENSE', label: '5010 Beverage Cost', group: 'Cost Of Goods Sold' },
+    { code: '1579923000000000400', name: 'Office Supplies', account_class: 'EXPENSE', label: 'Office Supplies', group: 'Expense' },
+    { code: '1579923000000000500', name: 'Provision for Grease Trap', account_class: 'LIABILITY', label: 'Provision for Grease Trap', group: 'Other Current Liability' },
   ],
   tax_types: [
     { tax_type: 'STANDARD_5', code: 'STD5' },
@@ -466,6 +467,24 @@ describe('review screen', () => {
     await waitFor(() => expect(sent(api)).toBeDefined())
     expect((sent(api).invoice.lines as { account_code: string }[])[1]?.account_code)
       .toBe('1579923000000000400')
+  })
+
+  it('lists the accounts in the accounting system\'s groups, provisions included (decision 112)', async () => {
+    const api = await open()
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole('combobox', { name: 'Account for line 2' }))
+    const list = await screen.findByRole('listbox')
+    const text = list.textContent ?? ''
+    const order = ['Cost Of Goods Sold', 'Expense', 'Other Current Liability'].map((heading) => text.indexOf(heading))
+    expect(order.every((at) => at >= 0)).toBe(true)
+    expect(order).toEqual([...order].sort((a, b) => a - b)) // in the server's order
+    await user.type(screen.getByRole('combobox', { name: 'Search accounts' }), 'grease{Enter}')
+
+    expect(screen.getByRole('combobox', { name: 'Account for line 2' })).toHaveTextContent('Provision for Grease Trap')
+    await user.click(screen.getByRole('button', { name: 'Save & re-check' }))
+    await waitFor(() => expect(sent(api)).toBeDefined())
+    expect((sent(api).invoice.lines as { account_code: string }[])[1]?.account_code).toBe('1579923000000000500')
   })
 
   it('finds an account by typing part of its name or code, and chooses it with the keyboard', async () => {

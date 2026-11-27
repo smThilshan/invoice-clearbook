@@ -83,25 +83,39 @@ export function AccountPicker({
                 <CommandSeparator />
               </>
             )}
-            <CommandGroup heading="All accounts">
-              {clearLabel && (
-                <CommandItem value="none" keywords={[clearLabel]} onSelect={() => choose('')}>
-                  <span className="text-muted-foreground">{clearLabel}</span>
-                </CommandItem>
-              )}
-              {unknown && (
-                <CommandItem value={`unknown ${value}`} onSelect={() => choose(value)}>
-                  <span className="flex-1 truncate">{value} (not in the master data)</span>
-                  <CheckIcon aria-hidden />
-                </CommandItem>
-              )}
-              {accounts.map((a) => item(a, a.code))}
-            </CommandGroup>
+            {(clearLabel || unknown) && (
+              <CommandGroup>
+                {clearLabel && (
+                  <CommandItem value="none" keywords={[clearLabel]} onSelect={() => choose('')}>
+                    <span className="text-muted-foreground">{clearLabel}</span>
+                  </CommandItem>
+                )}
+                {unknown && (
+                  <CommandItem value={`unknown ${value}`} onSelect={() => choose(value)}>
+                    <span className="flex-1 truncate">{value} (not in the master data)</span>
+                    <CheckIcon aria-hidden />
+                  </CommandItem>
+                )}
+              </CommandGroup>
+            )}
+            {/* Decision 112: in the groups and order of the accounting system's own list. */}
+            {groups(accounts).map(([group, members]) => (
+              <CommandGroup key={group} heading={group}>
+                {members.map((a) => item(a, a.code))}
+              </CommandGroup>
+            ))}
           </CommandList>
         </Command>
       </PopoverContent>
     </Popover>
   )
+}
+
+/** The accounts by group, groups in the order they come (the server's order). */
+function groups(accounts: Account[]): [string, Account[]][] {
+  const found = new Map<string, Account[]>()
+  for (const account of accounts) found.set(account.group, [...(found.get(account.group) ?? []), account])
+  return [...found]
 }
 
 /** Every typed word appears in the account's name or code, in any order: "sup" finds Office

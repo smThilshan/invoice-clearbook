@@ -1217,6 +1217,8 @@ export interface components {
             account_class: components["schemas"]["AccountClass"];
             /** Code */
             code: string;
+            /** Group */
+            group: string;
             /** Label */
             label: string;
             /** Name */

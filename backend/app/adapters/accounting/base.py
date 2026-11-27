@@ -18,8 +18,14 @@ from app.domain.enums import AccountClass, AccountingProvider, AmountType, TaxTy
 # `code` holds its ID instead: still what lines reference and what is sent, never shown.
 CODE_IS_REFERENCE = "code_is_reference"
 # In `LedgerAccountRecord.raw`: the provider refuses this account on a bill line (cash, bank,
-# receivables, payables, tax accounts), so it is never offered for coding.
+# receivables, payables, tax accounts), so it is never offered for coding. When a provider
+# states it for every account (Zoho: tested type by type, decision 112), its answer is final:
+# False lets any class on a line (a provision, a liability). Absent: expense and asset only.
 NOT_FOR_LINES = "not_for_lines"
+# In `LedgerAccountRecord.raw`: the group the provider's own screens list this account under
+# ("Other Current Liability"), and that group's place in its list, for the account picker.
+LINE_GROUP = "line_group"
+LINE_GROUP_ORDER = "line_group_order"
 # In `LedgerAccountRecord.raw`: an expense may be paid through this account (decision 89); the
 # value is its group as the provider's own list shows it ("Cash", "Bank", "Equity"). Absent:
 # not a payment account.

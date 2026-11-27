@@ -309,10 +309,10 @@ def test_sync_brings_in_accounts_without_numbers_by_name(api: TestClient, zoho: 
 
     assert synced.status_code == 200, synced.text
     assert {r.url.host for r in zoho.requests if "/books/" in r.url.path} == {"www.zohoapis.ae"}
-    assert [(a["code"], a["label"]) for a in options["accounts"]] == [
-        ("5000", "5000 Cost of Goods Sold"),  # numbered first, then by name
-        ("4600402", "Advertising"),
-        ("4600400", "Office Supplies"),
+    assert [(a["code"], a["label"], a["group"]) for a in options["accounts"]] == [
+        ("4600402", "Advertising", "Expense"),  # in Zoho's groups and order (decision 112)
+        ("4600400", "Office Supplies", "Expense"),
+        ("5000", "5000 Cost of Goods Sold", "Cost Of Goods Sold"),
     ]
     assert {t["tax_type"]: t["code"] for t in options["tax_types"]} == {
         "STANDARD_5": "46001",

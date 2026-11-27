@@ -8,6 +8,7 @@ import pytest
 
 from app.adapters.accounting.base import (
     CODE_IS_REFERENCE,
+    LINE_GROUP,
     NOT_FOR_LINES,
     PAYS,
     AccountingSystemError,
@@ -208,3 +209,38 @@ def test_a_temporary_refusal_of_the_locations_stops_the_whole_sync(status: int) 
 
     with pytest.raises(AccountingSystemError):
         books(refused).fetch_master_data()
+
+
+# What Zoho took on a line, tested account type by account type in Missan Test on 2026-11-27.
+@pytest.mark.parametrize(
+    ("account_type", "system", "on_lines", "group"),
+    [("expense", False, True, "Expense"),
+     ("cost_of_goods_sold", False, True, "Cost Of Goods Sold"),
+     ("other_current_asset", False, True, "Other Current Asset"),
+     ("fixed_asset", False, True, "Fixed Asset"),
+     ("other_asset", False, True, "Other Asset"),
+     ("other_current_liability", False, True, "Other Current Liability"),  # provisions
+     ("other_liability", False, True, "Other Liability"),  # gratuity
+     ("other_current_liability", True, False, None),  # "VAT Payable": a system account
+     ("other_expense", True, False, None),  # "Exchange Gain or Loss"
+     ("bank", False, False, None), ("cash", False, False, None),
+     ("accounts_payable", False, False, None), ("accounts_receivable", False, False, None),
+     ("equity", False, False, None), ("payment_clearing", False, False, None),
+     ("stock", False, False, None),  # Zoho asks for an item
+     ("income", False, False, None)],  # refused on an expense; never a purchase here
+)  # fmt: skip
+def test_lines_take_what_zoho_takes(
+    account_type: str, system: bool, on_lines: bool, group: str | None
+) -> None:
+    def chart(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/chartofaccounts"):
+            return ok({"chartofaccounts": [{
+                "account_id": "1", "account_name": "Made-up", "account_type": account_type,
+                "account_code": "", "is_active": True, "is_system_account": system,
+            }], "page_context": {"has_more_page": False}})  # fmt: skip
+        return FakeZoho()(request)
+
+    [account] = books(chart).fetch_master_data().accounts or []
+
+    assert account.raw[NOT_FOR_LINES] is (not on_lines)
+    assert account.raw[LINE_GROUP] == (group if on_lines else account.raw[LINE_GROUP])

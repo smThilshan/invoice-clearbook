@@ -142,6 +142,7 @@ class AccountOption(BaseModel):
     name: str
     account_class: AccountClass
     label: str  # what the list shows: "310 Cost of Goods Sold", or the name without a number
+    group: str  # the group the accounting system's own list shows it under (decision 112)
 
 
 class TaxOption(BaseModel):
@@ -372,7 +373,13 @@ def get_coding_options(
     outlets = load_outlets(session, client_id=client.client_id, provider=client.accounting_provider)
     return CodingOptions(
         accounts=[
-            AccountOption(code=a.code, name=a.name, account_class=a.account_class, label=a.label)
+            AccountOption(
+                code=a.code,
+                name=a.name,
+                account_class=a.account_class,
+                label=a.label,
+                group=a.group or a.account_class.value.title(),
+            )
             for a in chart.purchase_accounts()
         ],
         tax_types=[TaxOption(tax_type=t, code=c) for t, c in chart.tax_codes.items()],
