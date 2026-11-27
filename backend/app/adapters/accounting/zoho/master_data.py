@@ -4,10 +4,12 @@
   is referenced by its Zoho ID, which is never shown (`CODE_IS_REFERENCE`).
 - Lines (bills and expenses) take what Zoho accepts, tested type by type in Missan Test on
   2026-11-27 (decision 112): expense, cost of goods sold, asset and liability accounts (the
-  provisions accountants book against). Zoho refuses bank, cash, receivable, payable, equity,
-  payment clearing and its own system accounts ("Involved account types are not applicable"),
-  stock without an item, and income on an expense; those, and income (never a purchase here),
-  are marked `NOT_FOR_LINES`. Each account carries the group Zoho lists it under.
+  provisions accountants book against). Zoho refuses bank, cash, receivable, payable, equity and
+  payment clearing ("Involved account types are not applicable"), stock without an item, income
+  on an expense, and 7 of its own system accounts (the VAT and excise control accounts and two
+  adjustment accounts; its other system accounts, such as Cost of Goods Sold or Advance Tax, it
+  takes). Those, and income (never a purchase here), are marked `NOT_FOR_LINES`. Each account
+  carries the group Zoho lists it under.
 - Expenses are paid through cash, bank, card, current asset or liability and equity accounts,
   never a VAT or tax account (Zoho refuses Input VAT; tested 2026-11-09): marked `PAYS` with the
   group Zoho's "Paid Through" list shows them under (decision 89).
@@ -63,6 +65,12 @@ LINE_GROUPS = {
     "other_current_liability": "Other Current Liability", "other_liability": "Other Liability",
 }  # fmt: skip
 BILL_LINE_TYPES = frozenset(LINE_GROUPS)
+# Zoho's system accounts it refuses on any line although their type is allowed, by Zoho's own
+# fixed name for them (`placeholder`): tested one by one in Missan Test, 2026-11-27.
+REFUSED_ON_LINES = frozenset({
+    "gl_input_vat", "gl_input_excise_tax", "gl_output_vat", "gl_output_excise_tax",
+    "gl_vat_payable", "gl_exchange_gain_or_loss", "gl_dimension_adjustments",
+})  # fmt: skip
 # The account types an expense may be paid through, with the group Zoho's list shows.
 PAID_THROUGH_GROUPS = {
     "cash": "Cash", "bank": "Bank", "credit_card": "Credit Card",
@@ -145,9 +153,10 @@ def _account(a: dict[str, Any]) -> LedgerAccountRecord:
 
 
 def for_lines(a: dict[str, Any]) -> bool:
-    """Zoho takes this account on a bill or expense line: a line type, never a system account
-    ("VAT Payable", "Exchange Gain or Loss": refused even where their type is allowed)."""
-    return a.get("account_type") in BILL_LINE_TYPES and not a.get("is_system_account")
+    """Zoho takes this account on a bill or expense line: a line type, and not one of the system
+    accounts it refuses ("VAT Payable", "Input VAT", ...)."""
+    refused = bool(a.get("is_system_account")) and a.get("placeholder") in REFUSED_ON_LINES
+    return a.get("account_type") in BILL_LINE_TYPES and not refused
 
 
 def _paid_through_group(a: dict[str, Any]) -> str | None:

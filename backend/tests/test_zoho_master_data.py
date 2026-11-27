@@ -215,14 +215,20 @@ def test_a_temporary_refusal_of_the_locations_stops_the_whole_sync(status: int) 
 @pytest.mark.parametrize(
     ("account_type", "system", "on_lines", "group"),
     [("expense", False, True, "Expense"),
+     ("expense", "gl_bank_fees_and_charges", True, "Expense"),  # a system account Zoho takes
+     ("cost_of_goods_sold", "gl_cost_of_goods_sold", True, "Cost Of Goods Sold"),
+     ("other_current_asset", "gl_advance_tax", True, "Other Current Asset"),
+     ("other_current_asset", "gl_input_vat", False, None),  # a VAT control account
      ("cost_of_goods_sold", False, True, "Cost Of Goods Sold"),
      ("other_current_asset", False, True, "Other Current Asset"),
      ("fixed_asset", False, True, "Fixed Asset"),
      ("other_asset", False, True, "Other Asset"),
      ("other_current_liability", False, True, "Other Current Liability"),  # provisions
      ("other_liability", False, True, "Other Liability"),  # gratuity
-     ("other_current_liability", True, False, None),  # "VAT Payable": a system account
-     ("other_expense", True, False, None),  # "Exchange Gain or Loss"
+     ("other_current_liability", "gl_vat_payable", False, None),
+     ("other_current_liability", "gl_output_vat", False, None),
+     ("other_expense", "gl_exchange_gain_or_loss", False, None),
+     ("other_liability", "gl_dimension_adjustments", False, None),
      ("bank", False, False, None), ("cash", False, False, None),
      ("accounts_payable", False, False, None), ("accounts_receivable", False, False, None),
      ("equity", False, False, None), ("payment_clearing", False, False, None),
@@ -230,13 +236,16 @@ def test_a_temporary_refusal_of_the_locations_stops_the_whole_sync(status: int) 
      ("income", False, False, None)],  # refused on an expense; never a purchase here
 )  # fmt: skip
 def test_lines_take_what_zoho_takes(
-    account_type: str, system: bool, on_lines: bool, group: str | None
+    account_type: str, system: str | bool, on_lines: bool, group: str | None
 ) -> None:
+    """`system`: the placeholder of a Zoho system account, or False for an ordinary one."""
+
     def chart(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/chartofaccounts"):
             return ok({"chartofaccounts": [{
                 "account_id": "1", "account_name": "Made-up", "account_type": account_type,
-                "account_code": "", "is_active": True, "is_system_account": system,
+                "account_code": "", "is_active": True, "is_system_account": bool(system),
+                "placeholder": system or "gl_made_up",
             }], "page_context": {"has_more_page": False}})  # fmt: skip
         return FakeZoho()(request)
 
