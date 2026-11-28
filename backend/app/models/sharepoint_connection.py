@@ -1,17 +1,19 @@
 from datetime import datetime
 
-from sqlalchemy import String, Text, false
+from sqlalchemy import Index, String, Text, false, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, Timestamps, UuidPk
 
 
 class SharePointConnection(UuidPk, Timestamps, Base):
-    """Missan's sign-in to SharePoint (decision 83): one for the whole Workbench, made by an admin.
+    """A Workbench user's own read-only sign-in to Missan's SharePoint (decisions 83, 113): one
+    per user, used when they browse and for the runs they start, so each sees only what
+    SharePoint lets them see.
 
-    Without client_id (rule 10, like users): it is a Missan user's own read-only access to
-    Missan's SharePoint, used for every client, and holds no client data. Tokens are stored
-    encrypted (settings.token_key), never logged."""
+    Without client_id (rule 10, like users): it is a Missan user's own access, used for every
+    client, and holds no client data. Tokens are stored encrypted (settings.token_key), never
+    logged."""
 
     __tablename__ = "sharepoint_connections"
 
@@ -20,7 +22,12 @@ class SharePointConnection(UuidPk, Timestamps, Base):
     access_token: Mapped[str] = mapped_column(Text)  # encrypted
     refresh_token: Mapped[str] = mapped_column(Text)  # encrypted
     expires_at: Mapped[datetime]  # when the access token stops working
-    connected_by: Mapped[str] = mapped_column(String(128))  # the Workbench user who signed in
+    # The Workbench user whose sign-in this is (their email): one each (decision 113).
+    connected_by: Mapped[str] = mapped_column(String(128))
     # Microsoft refused the stored sign-in for good: browsing and fetching wait for a new one.
     needs_reconnect: Mapped[bool] = mapped_column(default=False, server_default=false())
     reconnect_reason: Mapped[str | None] = mapped_column(Text)
+
+    __table_args__ = (
+        Index("uq_sharepoint_connections_user", func.lower(connected_by), unique=True),
+    )

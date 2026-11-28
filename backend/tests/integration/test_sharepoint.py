@@ -1,6 +1,7 @@
-"""SharePoint, read only (decision 83), through the API against a made-up Microsoft: an admin
-connects once, every user browses and runs, a folder is fetched with its sub-folders and then run
-like any folder, and nothing but reading is ever asked of SharePoint."""
+"""SharePoint, read only (decision 83), through the API against a made-up Microsoft: each user
+connects their own sign-in and browses as themselves (decision 113), a folder is fetched with
+its sub-folders (as the user who started the run) and then run like any folder, and nothing but
+reading is ever asked of SharePoint."""
 
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
@@ -115,16 +116,20 @@ def test_a_sign_in_not_started_here_is_refused(api: TestClient, session: Session
 
 
 @pytest.mark.parametrize("role", [Role.ACCOUNTANT])
-def test_an_accountant_cannot_connect_or_disconnect(api: TestClient) -> None:
-    assert api.get("/sharepoint/connect").status_code == 403
-    assert api.post("/sharepoint/disconnect").status_code == 403
+def test_an_accountant_connects_and_disconnects_their_own_sharepoint(
+    api: TestClient, session: Session
+) -> None:
+    connect(api)
+
+    assert api.get("/sharepoint/status").json()["connected"] is True
+    assert api.post("/sharepoint/disconnect").json()["connected"] is False
 
 
-def test_before_connecting_browsing_says_who_connects(api: TestClient) -> None:
+def test_before_connecting_browsing_says_how_to_connect(api: TestClient) -> None:
     answer = api.get("/sharepoint/sites")
 
     assert answer.status_code == 409
-    assert "an admin connects it on the Organization or Business page" in answer.json()["detail"]
+    assert "press Connect my SharePoint on the Run page" in answer.json()["detail"]
 
 
 def test_sites_libraries_and_folders_are_browsed_with_their_dates(api: TestClient) -> None:
@@ -187,7 +192,7 @@ def test_a_withdrawn_sign_in_asks_for_a_new_one_and_stays_marked(
     answer = api.get("/sharepoint/sites")
 
     assert answer.json()["detail"] == (
-        "Microsoft no longer accepts the SharePoint sign-in: an admin connects SharePoint again"
+        "Microsoft no longer accepts the SharePoint sign-in: connect your SharePoint again"
     )
     status = api.get("/sharepoint/status").json()
     assert status["needs_reconnect"] and "no longer accepts" in status["reconnect_reason"]
@@ -316,4 +321,115 @@ def test_the_status_says_when_sharepoint_is_not_set_up(
 ) -> None:
     unset = settings.model_copy(update={"sharepoint_client_id": ""})
 
-    assert sharepoint.status(session, unset).configured is False
+    assert sharepoint.status(session, unset, "tester@missan.test").configured is False
+
+
+# --- each user their own sign-in (decision 113) -------------------------------------------
+
+IRSHAD, EVANGELIN = "irshad@missan.test", "evangelin@missan.test"
+
+
+def as_user(api: TestClient, email: str) -> None:
+    log_in(api.app, Role.ACCOUNTANT, email=email)  # type: ignore[arg-type]
+
+
+def tokens_sent(fake: FakeMicrosoft) -> set[str]:
+    return {r.headers["authorization"].removeprefix("Bearer ") for r in fake.graph_requests()
+            if "authorization" in r.headers}  # fmt: skip
+
+
+def test_each_user_browses_with_their_own_sign_in(
+    api: TestClient, session: Session, fake: FakeMicrosoft
+) -> None:
+    as_user(api, IRSHAD)
+    connect(api)  # Irshad's sign-in: access-1
+    as_user(api, EVANGELIN)
+    connect(api)  # Evangelin's: access-2
+    fake.requests.clear()
+
+    api.get("/sharepoint/sites")  # as Evangelin
+    evangelin = tokens_sent(fake)
+    fake.requests.clear()
+    as_user(api, IRSHAD)
+    api.get("/sharepoint/sites")
+    irshad = tokens_sent(fake)
+
+    assert (irshad, evangelin) == ({"access-1"}, {"access-2"})
+    owners = sorted(c.connected_by for c in session.scalars(select(SharePointConnection)))
+    assert owners == [EVANGELIN, IRSHAD]  # one each, nobody's replaced
+
+
+def test_a_user_who_has_not_connected_never_browses_with_someone_elses(
+    api: TestClient, fake: FakeMicrosoft
+) -> None:
+    as_user(api, IRSHAD)
+    connect(api)
+    as_user(api, EVANGELIN)
+
+    answer = api.get("/sharepoint/sites")
+    status = api.get("/sharepoint/status").json()
+
+    assert answer.status_code == 409 and "Connect my SharePoint" in answer.json()["detail"]
+    assert status["connected"] is False
+
+
+def test_a_run_is_fetched_with_the_sign_in_of_who_started_it(
+    api: TestClient, session: Session, settings: Settings, fake: FakeMicrosoft
+) -> None:
+    as_user(api, IRSHAD)
+    connect(api)  # access-1
+    as_user(api, EVANGELIN)
+    connect(api)  # access-2
+    run = session.get(Run, start_run(api)["run_id"])  # started by Evangelin
+    assert run is not None and run.created_by == EVANGELIN
+    as_user(api, IRSHAD)  # whoever is logged in now does not matter to the worker
+    fake.requests.clear()
+
+    assert fetch(session, settings, run, fake.microsoft()) is True
+
+    assert tokens_sent(fake) == {"access-2"}
+
+
+def test_a_run_whose_starter_disconnected_is_not_fetched_with_anyone_elses(
+    api: TestClient, session: Session, settings: Settings, fake: FakeMicrosoft
+) -> None:
+    as_user(api, IRSHAD)
+    connect(api)
+    as_user(api, EVANGELIN)
+    connect(api)
+    run = session.get(Run, start_run(api)["run_id"])
+    assert run is not None
+    api.post("/sharepoint/disconnect")  # Evangelin's only
+
+    with pytest.raises(SharePointError, match="Connect my SharePoint"):
+        fetch(session, settings, run, fake.microsoft())
+    as_user(api, IRSHAD)
+    assert api.get("/sharepoint/status").json()["connected"] is True  # Irshad's stays
+
+
+def test_a_deactivated_or_removed_user_loses_their_sharepoint_access(
+    api: TestClient, session: Session
+) -> None:
+    from app.services import users
+
+    for email in (IRSHAD, EVANGELIN):
+        users.create_user(session, email=email, name="Made-up", role=Role.ACCOUNTANT,
+                          password="a-long-made-up-password-1")  # fmt: skip
+        as_user(api, email)
+        connect(api)
+
+    users.deactivate(session, IRSHAD)
+    users.remove_user(session, EVANGELIN)
+
+    assert session.scalars(select(SharePointConnection)).all() == []
+
+
+def test_one_sign_in_per_user_whatever_the_case_of_their_email(
+    api: TestClient, session: Session
+) -> None:
+    as_user(api, IRSHAD)
+    connect(api)
+    as_user(api, IRSHAD.upper())
+    connect(api)
+
+    assert len(session.scalars(select(SharePointConnection)).all()) == 1

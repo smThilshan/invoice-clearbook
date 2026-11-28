@@ -709,18 +709,19 @@ describe('clients: SharePoint (decision 83)', () => {
     })
   }
 
-  it('lets an admin connect SharePoint once, for every client', async () => {
+  it('lets each person connect their own SharePoint (decision 113)', async () => {
     withSharePoint(NOT_YET)
     renderApp('/clients')
 
     const card = await screen.findByRole('region', { name: 'SharePoint' })
-    expect(await within(card).findByRole('link', { name: 'Connect SharePoint' })).toHaveAttribute(
+    expect(await within(card).findByRole('link', { name: 'Connect my SharePoint' })).toHaveAttribute(
       'href', '/api/sharepoint/connect?back=clients',
     )  // prettier-ignore
-    expect(card).toHaveTextContent('never changes anything')
+    expect(card).toHaveTextContent('you see only the folders SharePoint lets you see')
+    expect(card).toHaveTextContent('nothing there is ever changed')
   })
 
-  it('shows whose read-only access is used, and disconnects it', async () => {
+  it('shows whose read-only access is yours, and disconnects it', async () => {
     let status: unknown = CONNECTED_AS
     const api = withSharePoint(() => status, {
       'POST /sharepoint/disconnect': () => {
@@ -732,10 +733,10 @@ describe('clients: SharePoint (decision 83)', () => {
     renderApp('/clients')
 
     const card = await screen.findByRole('region', { name: 'SharePoint' })
-    expect(await within(card).findByText(/Connected as Made-up Admin \(admin@missan.test\)/)).toBeInTheDocument()
+    expect(await within(card).findByText(/Your SharePoint: connected as Made-up Admin \(admin@missan.test\)/)).toBeInTheDocument()
     await user.click(within(card).getByRole('button', { name: 'Disconnect' }))
 
-    expect(await within(card).findByRole('link', { name: 'Connect SharePoint' })).toBeInTheDocument()
+    expect(await within(card).findByRole('link', { name: 'Connect my SharePoint' })).toBeInTheDocument()
     expect(api.calls).toContain('POST /sharepoint/disconnect')
   })
 

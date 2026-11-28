@@ -1,8 +1,9 @@
-"""SharePoint, read only (decision 83): connect Missan's sign-in, then browse sites and folders.
+"""SharePoint, read only (decision 83): each user connects their own sign-in (decision 113),
+then browses sites and folders as themselves.
 
-The admin's browser follows /sharepoint/connect to Microsoft's sign-in, which sends it back to
+The browser follows /sharepoint/connect to Microsoft's sign-in, which sends it back to
 /sharepoint/callback (the address registered in Entra ID), and that sends it on to the Workbench
-with the outcome. Every user may browse and run: it only reads. Runs: POST /runs/sharepoint.
+with the outcome. Runs: POST /runs/sharepoint.
 """
 
 from collections.abc import Callable
@@ -16,7 +17,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.adapters.sharepoint.graph import Item
-from app.api.auth import AdminDep, require_admin
+from app.api.auth import UserDep
 from app.core.config import Settings, get_settings
 from app.core.db import get_session
 from app.pipeline.folders import folder_date_from_path
@@ -45,7 +46,7 @@ class SharePointStatus(BaseModel):
     connected: bool
     needs_reconnect: bool  # Microsoft no longer accepts the sign-in: connect again
     reconnect_reason: str | None
-    account_name: str | None  # whose SharePoint access the Workbench uses
+    account_name: str | None  # whose Microsoft account this user's sign-in is
     account_email: str | None
     connected_by: str | None
     connected_at: datetime | None
@@ -80,9 +81,10 @@ class SharePointListing(BaseModel):
 
 @router.get("/status")
 def get_status(
-    session: SessionDep, settings: SettingsDep, microsoft: MicrosoftDep
+    session: SessionDep, settings: SettingsDep, microsoft: MicrosoftDep, user: UserDep
 ) -> SharePointStatus:
-    found = sharepoint.status(session, settings, microsoft)
+    """The logged-in user's own SharePoint sign-in."""
+    found = sharepoint.status(session, settings, user.email, microsoft)
     connection = found.connection
     return SharePointStatus(
         configured=found.configured,
@@ -100,10 +102,10 @@ def get_status(
 def connect(
     settings: SettingsDep,
     microsoft: MicrosoftDep,
-    user: AdminDep,
+    user: UserDep,
     back: Literal["clients", "run"] = "clients",
 ) -> RedirectResponse:
-    """Start Microsoft's sign-in; afterwards the admin returns to `back`."""
+    """Start Microsoft's sign-in for the logged-in user; afterwards they return to `back`."""
     try:
         url = sharepoint.start(settings, user.email, back, microsoft)
     except SharePointError as exc:
@@ -136,27 +138,36 @@ def callback(
     return _back(settings, back, sharepoint=account.name or account.email)
 
 
-@router.post("/disconnect", dependencies=[Depends(require_admin)])
+@router.post("/disconnect")
 def disconnect(
-    session: SessionDep, settings: SettingsDep, microsoft: MicrosoftDep
+    session: SessionDep, settings: SettingsDep, microsoft: MicrosoftDep, user: UserDep
 ) -> SharePointStatus:
-    sharepoint.disconnect(session)
+    """Forget the logged-in user's own sign-in; other users' stay."""
+    sharepoint.disconnect(session, user.email)
     session.commit()
-    return get_status(session, settings, microsoft)
+    return get_status(session, settings, microsoft, user)
 
 
 @router.get("/sites")
-def get_sites(session: SessionDep, settings: SettingsDep, microsoft: MicrosoftDep) -> list[SiteOut]:
-    """The sites the connected account can open."""
-    found = _answer(session, lambda: sharepoint.sites(session, settings, microsoft))
+def get_sites(
+    session: SessionDep, settings: SettingsDep, microsoft: MicrosoftDep, user: UserDep
+) -> list[SiteOut]:
+    """The sites the logged-in user's own account can open."""
+    found = _answer(session, lambda: sharepoint.sites(session, settings, user.email, microsoft))
     return [SiteOut(site_id=s.site_id, name=s.name, web_url=s.web_url) for s in found]
 
 
 @router.get("/sites/{site_id}/libraries")
 def get_libraries(
-    site_id: str, session: SessionDep, settings: SettingsDep, microsoft: MicrosoftDep
+    site_id: str,
+    session: SessionDep,
+    settings: SettingsDep,
+    microsoft: MicrosoftDep,
+    user: UserDep,
 ) -> list[LibraryOut]:
-    found = _answer(session, lambda: sharepoint.libraries(session, settings, site_id, microsoft))
+    found = _answer(
+        session, lambda: sharepoint.libraries(session, settings, site_id, user.email, microsoft)
+    )
     return [LibraryOut(drive_id=lib.drive_id, name=lib.name) for lib in found]
 
 
@@ -166,11 +177,13 @@ def get_folder(
     session: SessionDep,
     settings: SettingsDep,
     microsoft: MicrosoftDep,
+    user: UserDep,
     item_id: str = "root",
 ) -> SharePointListing:
-    """What is in a folder ("root": the library itself)."""
+    """What is in a folder ("root": the library itself), as the logged-in user sees it."""
     view = _answer(
-        session, lambda: sharepoint.folder(session, settings, drive_id, item_id, microsoft)
+        session,
+        lambda: sharepoint.folder(session, settings, drive_id, item_id, user.email, microsoft),
     )
     return SharePointListing(
         folder=_folder_out(view.folder),
@@ -182,10 +195,12 @@ def get_folder(
 
 @router.get("/link")
 def get_link(
-    url: str, session: SessionDep, settings: SettingsDep, microsoft: MicrosoftDep
+    url: str, session: SessionDep, settings: SettingsDep, microsoft: MicrosoftDep, user: UserDep
 ) -> SharePointFolderOut:
-    """The folder a pasted SharePoint address leads to."""
-    item = _answer(session, lambda: sharepoint.linked_folder(session, settings, url, microsoft))
+    """The folder a pasted SharePoint address leads to, if the logged-in user may open it."""
+    item = _answer(
+        session, lambda: sharepoint.linked_folder(session, settings, url, user.email, microsoft)
+    )
     return _folder_out(
         Folder(item, folder_date_from_path(item.path, today=settings.business_today()))
     )

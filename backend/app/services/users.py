@@ -25,6 +25,7 @@ from app.core.config import Settings
 from app.core.security import hash_password, needs_rehash, verify_password
 from app.domain.enums import Role
 from app.models import User
+from app.services import sharepoint
 
 logger = logging.getLogger(__name__)
 
@@ -140,6 +141,7 @@ def deactivate(session: Session, email: str) -> User:
     _keep_an_admin(session, user)
     user.is_active = False
     user.token_version += 1
+    sharepoint.disconnect(session, user.email)  # their SharePoint access goes too (decision 113)
     session.flush()
     return user
 
@@ -149,6 +151,7 @@ def remove_user(session: Session, email: str) -> None:
     names them by email as text, never through this row."""
     user = _existing(session, email)
     _keep_an_admin(session, user)
+    sharepoint.disconnect(session, user.email)  # their SharePoint access goes too (decision 113)
     session.delete(user)
     session.flush()
 

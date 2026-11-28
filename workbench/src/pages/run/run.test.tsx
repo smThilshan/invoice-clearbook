@@ -411,20 +411,20 @@ describe('run screen: documents on SharePoint', () => {
     expect(screen.getByLabelText('Folder date')).toHaveValue('11/04/2026')
   })
 
-  it('asks an admin to connect SharePoint, coming back to the Run page', async () => {
+  it('asks to connect my SharePoint, coming back to the Run page', async () => {
     backend({ '/sharepoint/status': { ...SHAREPOINT, connected: false, account_name: null } })
     const user = userEvent.setup()
     renderApp('/run')
 
     await pickClient(user)
 
-    expect(await screen.findByRole('link', { name: 'Connect SharePoint' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Connect my SharePoint' })).toHaveAttribute(
       'href', '/api/sharepoint/connect?back=run',
     )  // prettier-ignore
     expect(screen.queryByRole('textbox', { name: 'SharePoint folder link' })).not.toBeInTheDocument()
   })
 
-  it('tells an accountant an admin connects SharePoint, and offers this computer meanwhile', async () => {
+  it('lets an accountant connect their own SharePoint again, and offers this computer meanwhile', async () => {
     backend({
       '/auth/me': { email: 'acc@missan.test', name: 'Accountant', role: 'ACCOUNTANT', must_change_password: false },
       '/sharepoint/status': { ...SHAREPOINT, needs_reconnect: true, reconnect_reason: 'Microsoft no longer accepts the SharePoint sign-in' },
@@ -434,10 +434,12 @@ describe('run screen: documents on SharePoint', () => {
 
     await pickClient(user)
 
-    expect(await screen.findByText(/An admin connects it on the Organization or Business page/)).toHaveTextContent(
-      'SharePoint needs to be connected again: Microsoft no longer accepts the SharePoint sign-in.',
+    expect(await screen.findByText(/Your SharePoint needs to be connected again/)).toHaveTextContent(
+      'Your SharePoint needs to be connected again: Microsoft no longer accepts the SharePoint sign-in.',
     )
-    expect(screen.queryByRole('link', { name: /Connect SharePoint/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Connect my SharePoint again' })).toHaveAttribute(
+      'href', '/api/sharepoint/connect?back=run',
+    )  // prettier-ignore
     await user.click(screen.getByRole('button', { name: 'On my computer' }))
     expect(screen.getByRole('button', { name: 'Choose folder' })).toBeInTheDocument()
   })

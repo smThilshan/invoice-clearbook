@@ -48,8 +48,9 @@ def start_sharepoint_run(
     fetches first. The date is the user's, by default read from the folder's path on SharePoint
     ("…/April/April 11": 11 April)."""
     item = sharepoint.call(
-        session, settings, lambda graph: graph.item(drive_id, item_id), microsoft
-    )
+        session, settings, lambda graph: graph.item(drive_id, item_id), microsoft,
+        user_email=created_by,
+    )  # fmt: skip
     if not item.is_folder:
         raise SharePointError(f"{item.name} is a file, not a folder")
     name = clean_path(item.name)
@@ -85,13 +86,18 @@ def fetch(session: Session, settings: Settings, run: Run, microsoft: Microsoft =
     """Fetch the run's SharePoint folder into its own folder. True when every invoice file is
     here; False when the run was stopped meanwhile (Resume fetches the rest). Raises
     SharePointError, with the reason for the screen, when it cannot be fetched. Commits as it
-    goes, so the Run screen sees the progress."""
+    goes, so the Run screen sees the progress. Fetched with the SharePoint sign-in of the user
+    who started the run (decision 113): it reads only what they may read."""
     if run.remote is None or run.root_path is None:
         raise SharePointError("this run has no SharePoint folder")
+    if not run.created_by:
+        raise SharePointError("this run names no user to fetch it as: start it again")
+    starter = run.created_by
     drive_id, item_id = run.remote["drive_id"], run.remote["item_id"]
     files = sharepoint.call(
-        session, settings, lambda graph: _invoice_files(graph, drive_id, item_id), microsoft
-    )
+        session, settings, lambda graph: _invoice_files(graph, drive_id, item_id), microsoft,
+        user_email=starter,
+    )  # fmt: skip
     _check_limits(settings, files)
     run.fetch_total, run.fetched = len(files), 0
     session.commit()
@@ -104,8 +110,9 @@ def fetch(session: Session, settings: Settings, run: Run, microsoft: Microsoft =
         target = resolve_inside(folder, inside.as_posix())
         if not (target.is_file() and target.stat().st_size == item.size):
             sharepoint.call(
-                session, settings, partial(_download, item=item, target=target), microsoft
-            )
+                session, settings, partial(_download, item=item, target=target), microsoft,
+                user_email=starter,
+            )  # fmt: skip
         run.fetched = (run.fetched or 0) + 1
         session.commit()
     return True

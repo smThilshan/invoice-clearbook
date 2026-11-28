@@ -1,9 +1,10 @@
-"""Missan's SharePoint, read only (decision 83): the sign-in, keeping it working, and browsing.
+"""Missan's SharePoint, read only (decision 83): the sign-ins, keeping them working, browsing.
 
-One sign-in for the whole Workbench, made by an admin with their own Microsoft account: the app
-then sees exactly the sites and folders that account sees, and can only read them (the scopes in
-`adapters.sharepoint.auth`, and a Graph client that only sends GET). Every Workbench user browses
-and runs through it.
+Each Workbench user signs in once with their own Microsoft account (decision 113): they then see
+exactly the sites and folders SharePoint lets them see, no more, and can only read them (the
+scopes in `adapters.sharepoint.auth`, and a Graph client that only sends GET). Browsing uses the
+logged-in user's sign-in; a run's files are fetched with the sign-in of the user who started it.
+Who may see what stays decided in SharePoint, never copied here.
 
 - The sign-in is started with a signed, short-lived `state` naming the Workbench page to return
   to and the user who started it: a callback that was not started here (or is too old) is
@@ -22,7 +23,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import PurePosixPath
 
-from sqlalchemy import select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from app.adapters.sharepoint.auth import (
@@ -51,7 +52,7 @@ class SharePointError(Exception):
 
 
 class SharePointReconnect(SharePointError):  # noqa: N818 - a state, read as a sentence
-    """The stored sign-in no longer works: an admin connects SharePoint again."""
+    """The user's stored sign-in no longer works: they connect their SharePoint again."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,8 +99,11 @@ def hidden(name: str) -> bool:
     return name.startswith((".", "~$"))
 
 
-def status(session: Session, settings: Settings, microsoft: Microsoft = MICROSOFT) -> Status:
-    return Status(microsoft.auth(settings).configured(), _connection(session))
+def status(
+    session: Session, settings: Settings, user_email: str, microsoft: Microsoft = MICROSOFT
+) -> Status:
+    """This user's own SharePoint sign-in."""
+    return Status(microsoft.auth(settings).configured(), _connection(session, user_email))
 
 
 def start(
@@ -128,8 +132,9 @@ def return_page(settings: Settings, state: str) -> str:
 def finish(
     session: Session, settings: Settings, state: str, code: str, microsoft: Microsoft = MICROSOFT
 ) -> tuple[str, Account]:
-    """Microsoft sent the user back: exchange the code and keep the sign-in (replacing any
-    earlier one). Returns the page to go back to, and whose account it is. The caller commits."""
+    """Microsoft sent the user back: exchange the code and keep the sign-in as theirs (replacing
+    their earlier one; other users' stay). Returns the page to go back to, and whose Microsoft
+    account it is. The caller commits."""
     back, user_email = _from_state(settings, state)
     try:
         tokens = microsoft.auth(settings).exchange(code)
@@ -138,7 +143,7 @@ def finish(
         raise SharePointError(str(exc)) from exc
     if not tokens.refresh_token:
         raise SharePointError("Microsoft gave no lasting access (offline_access): connect again")
-    for old in session.scalars(select(SharePointConnection)):
+    for old in session.scalars(_owned(user_email)):
         session.delete(old)
     session.flush()
     connection = SharePointConnection(
@@ -152,10 +157,11 @@ def finish(
     return back, account
 
 
-def disconnect(session: Session) -> None:
-    """Forget the sign-in here. (Microsoft has no way for an app to revoke it; the account owner
-    can remove the app at myapps.microsoft.com.) The caller commits."""
-    for connection in session.scalars(select(SharePointConnection)):
+def disconnect(session: Session, user_email: str) -> None:
+    """Forget this user's sign-in here; other users' stay. (Microsoft has no way for an app to
+    revoke it; the account owner can remove the app at myapps.microsoft.com.) Also used when a
+    Workbench user is deactivated or removed. The caller commits."""
+    for connection in session.scalars(_owned(user_email)):
         session.delete(connection)
     session.flush()
 
@@ -165,28 +171,38 @@ def call[T](
     settings: Settings,
     use: Callable[[GraphClient], T],
     microsoft: Microsoft = MICROSOFT,
+    *,
+    user_email: str,
 ) -> T:
-    """Run `use` with a working Graph client; a token Graph refuses is renewed once."""
+    """Run `use` with a working Graph client signed in as this user; a token Graph refuses is
+    renewed once."""
     for attempt in (1, 2):
-        graph = microsoft.graph(_access_token(session, settings, microsoft))
+        graph = microsoft.graph(_access_token(session, settings, microsoft, user_email))
         try:
             return use(graph)
         except GraphError as exc:
             if exc.access and attempt == 1:
-                _expire(session)
+                _expire(session, user_email)
                 continue
             raise SharePointError(str(exc)) from exc
     raise AssertionError("unreachable")  # pragma: no cover
 
 
-def sites(session: Session, settings: Settings, microsoft: Microsoft = MICROSOFT) -> list[Site]:
-    return call(session, settings, lambda graph: graph.sites(), microsoft)
+def sites(
+    session: Session, settings: Settings, user_email: str, microsoft: Microsoft = MICROSOFT
+) -> list[Site]:
+    return call(session, settings, lambda graph: graph.sites(), microsoft, user_email=user_email)
 
 
 def libraries(
-    session: Session, settings: Settings, site_id: str, microsoft: Microsoft = MICROSOFT
+    session: Session,
+    settings: Settings,
+    site_id: str,
+    user_email: str,
+    microsoft: Microsoft = MICROSOFT,
 ) -> list[Library]:
-    return call(session, settings, lambda graph: graph.libraries(site_id), microsoft)
+    return call(session, settings, lambda graph: graph.libraries(site_id), microsoft,
+                user_email=user_email)  # fmt: skip
 
 
 def folder(
@@ -194,6 +210,7 @@ def folder(
     settings: Settings,
     drive_id: str,
     item_id: str,
+    user_email: str,
     microsoft: Microsoft = MICROSOFT,
 ) -> FolderView:
     """What is inside a folder, for the Run screen."""
@@ -201,7 +218,7 @@ def folder(
     def look(graph: GraphClient) -> tuple[Item, list[Item]]:
         return graph.item(drive_id, item_id), graph.children(drive_id, item_id)
 
-    item, inside = call(session, settings, look, microsoft)
+    item, inside = call(session, settings, look, microsoft, user_email=user_email)
     if not item.is_folder:
         raise SharePointError(f"{item.name} is a file, not a folder")
     today = settings.business_today()
@@ -220,22 +237,29 @@ def folder(
 
 
 def linked_folder(
-    session: Session, settings: Settings, url: str, microsoft: Microsoft = MICROSOFT
+    session: Session,
+    settings: Settings,
+    url: str,
+    user_email: str,
+    microsoft: Microsoft = MICROSOFT,
 ) -> Item:
-    """The folder a pasted SharePoint address leads to."""
-    item = call(session, settings, lambda graph: graph.shared_item(url), microsoft)
+    """The folder a pasted SharePoint address leads to (if this user may open it)."""
+    item = call(session, settings, lambda graph: graph.shared_item(url), microsoft,
+                user_email=user_email)  # fmt: skip
     if not item.is_folder:
         raise SharePointError("this link is to a file: paste the link of the folder it is in")
     return item
 
 
-def _access_token(session: Session, settings: Settings, microsoft: Microsoft) -> str:
-    """A working access token. The row is locked only to renew it (about once an hour), so a
-    long download never makes other users wait."""
-    connection = _usable(_connection(session))
+def _access_token(
+    session: Session, settings: Settings, microsoft: Microsoft, user_email: str
+) -> str:
+    """A working access token of this user's sign-in. The row is locked only to renew it (about
+    once an hour), so a long download never makes anyone wait."""
+    connection = _usable(_connection(session, user_email))
     if connection.expires_at - datetime.now(UTC) > RENEW_BEFORE:
         return _read(settings, connection, connection.access_token)
-    connection = _usable(_connection(session, for_update=True))  # renewed meanwhile?
+    connection = _usable(_connection(session, user_email, for_update=True))  # renewed meanwhile?
     if connection.expires_at - datetime.now(UTC) > RENEW_BEFORE:
         return _read(settings, connection, connection.access_token)
     refresh_token = _read(settings, connection, connection.refresh_token)
@@ -256,7 +280,7 @@ def _access_token(session: Session, settings: Settings, microsoft: Microsoft) ->
 def _usable(connection: SharePointConnection | None) -> SharePointConnection:
     if connection is None:
         raise SharePointError(
-            "SharePoint is not connected: an admin connects it on the Organization or Business page"
+            "your SharePoint is not connected: press Connect my SharePoint on the Run page"
         )
     if connection.needs_reconnect:
         raise _reconnect(connection.reconnect_reason or "The SharePoint sign-in stopped working")
@@ -277,18 +301,27 @@ def _mark(connection: SharePointConnection, reason: str) -> SharePointReconnect:
 
 
 def _reconnect(reason: str) -> SharePointReconnect:
-    return SharePointReconnect(f"{reason}: an admin connects SharePoint again")
+    return SharePointReconnect(f"{reason}: connect your SharePoint again")
 
 
-def _expire(session: Session) -> None:
-    connection = _connection(session, for_update=True)
+def _expire(session: Session, user_email: str) -> None:
+    connection = _connection(session, user_email, for_update=True)
     if connection is not None:
         connection.expires_at = datetime.now(UTC)
         session.flush()
 
 
-def _connection(session: Session, *, for_update: bool = False) -> SharePointConnection | None:
-    query = select(SharePointConnection).order_by(SharePointConnection.created_at.desc())
+def _owned(user_email: str) -> Select[SharePointConnection]:
+    """This Workbench user's own sign-in (emails compared without case)."""
+    return select(SharePointConnection).where(
+        func.lower(SharePointConnection.connected_by) == user_email.strip().lower()
+    )
+
+
+def _connection(
+    session: Session, user_email: str, *, for_update: bool = False
+) -> SharePointConnection | None:
+    query = _owned(user_email).order_by(SharePointConnection.created_at.desc())
     if for_update:  # and read it again: another worker may have just renewed it
         query = query.with_for_update().execution_options(populate_existing=True)
     return session.scalars(query).first()

@@ -108,9 +108,10 @@ export function ClientsPage() {
         </Alert>
       )}
       <section aria-label="SharePoint" className="space-y-2 rounded-lg border p-4">
-        <h2 className="font-medium">SharePoint</h2>
+        <h2 className="font-medium">Your SharePoint</h2>
         <p className="text-sm text-muted-foreground">
-          Where the Run screen finds invoice folders, for every client. Read only.
+          Where the Run screen finds invoice folders. Each person connects their own: you see only the folders
+          SharePoint lets you see. Read only.
         </p>
         <SharePointConnection back="clients" />
       </section>
