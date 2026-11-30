@@ -15,6 +15,7 @@ from app.adapters.accounting.base import (
     CODE_IS_REFERENCE,
     NOT_FOR_LINES,
     PAYS,
+    Arrival,
     Attachment,
     PostingExpense,
     PostingLine,
@@ -298,6 +299,7 @@ def test_the_original_is_attached_once() -> None:
     posted, _ = post(xero, replace(EXPENSE, attachment=receipt))
 
     assert posted.attached and xero.attachments == ["receipt.pdf"]
+    assert posted.arrived_as is Arrival.FINAL  # final there once created
     assert xero.sent("PUT", "/BankTransactions/spend-1/Attachments/receipt.pdf")
 
 

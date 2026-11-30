@@ -12,6 +12,7 @@ import httpx
 import pytest
 
 from app.adapters.accounting.base import (
+    Arrival,
     Attachment,
     PostingAccessDenied,
     PostingBill,
@@ -193,6 +194,7 @@ def test_the_original_file_is_attached_to_the_bill_once() -> None:
     )  # fmt: skip  (a retry)
 
     assert posted.attached
+    assert posted.arrived_as is Arrival.AWAITING_APPROVAL  # always SUBMITTED (rule 13)
     assert (upload.content, upload.headers["Content-Type"]) == (ORIGINAL.content, "application/pdf")
     assert upload.url.raw_path.endswith(b"/Attachments/inv%207.pdf")  # the name, URL-encoded
     assert xero.attachments == ["inv 7.pdf"]  # the retry found it there

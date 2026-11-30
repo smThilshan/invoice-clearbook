@@ -10,6 +10,7 @@ from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
+from enum import StrEnum
 from typing import Any, Protocol
 
 from app.domain.enums import AccountClass, AccountingProvider, AmountType, TaxType
@@ -170,6 +171,15 @@ class PostingExpense:
     location: str | None = None  # the outlet's ID in the system (decision 108); None = its main
 
 
+class Arrival(StrEnum):
+    """How a sent document arrived in the accounting system (decision 114): what someone there
+    still has to do with it."""
+
+    DRAFT = "draft"  # someone there checks it and makes it final (Zoho: Mark as Open)
+    AWAITING_APPROVAL = "awaiting_approval"  # an approver there approves it
+    FINAL = "final"  # in the books at once: nothing stops it there
+
+
 @dataclass(frozen=True, slots=True)
 class Posted:
     external_id: str
@@ -178,6 +188,7 @@ class Posted:
     contact_created: bool
     due_date_from: str = "document"  # or the payment terms it was set from (decision 40)
     attached: bool = False  # the original file is on the posted document (decision 41)
+    arrived_as: Arrival | None = None  # None: the system did not say (decision 114)
 
 
 class PostingRefused(Exception):  # noqa: N818 - a business outcome, not a program error

@@ -46,6 +46,7 @@ from sqlalchemy.orm import Session
 
 from app.adapters.accounting.base import (
     CREATE_SENT,
+    Arrival,
     Attachment,
     PostingAccessDenied,
     PostingBill,
@@ -87,6 +88,8 @@ from app.services.accounting_connections import (
 logger = logging.getLogger(__name__)
 
 ACTOR = "system:posting"
+# In a done outbox row's `progress`: how the document arrived there (Arrival, decision 114).
+ARRIVED_AS = "arrived_as"
 STALE_AFTER = timedelta(minutes=10)
 MAX_ATTEMPTS = 8  # temporary failures; then DEAD, for a human
 FIRST_WAIT_SECONDS = 60
@@ -123,6 +126,7 @@ class Sending:
     next_try_at: datetime | None = None  # retrying: when
     can_send_back: bool = False  # failed, and the create request was never sent
     as_expense: bool = False  # sent (or being sent) as an expense, final there (decision 89)
+    arrived_as: Arrival | None = None  # posted: how it arrived there; None = not known (114)
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,9 +206,12 @@ def send_next(
             "contact_created": posted.contact_created,
             "due_date_from": posted.due_date_from,
             "attached": posted.attached,
+            "arrived_as": posted.arrived_as.value if posted.arrived_as else None,
             "sent_as": ExpensesSentAs.EXPENSE.value if claim.expense else ExpensesSentAs.BILL.value,
             "total_matches": matches,  # flag, never fix (rule 8): their total is not changed
         })  # fmt: skip
+        if posted.arrived_as is not None:  # kept with the row, for the queue (decision 114)
+            outbox.progress = {**(outbox.progress or {}), ARRIVED_AS: posted.arrived_as.value}
         outbox.status, outbox.step, outbox.last_error = OutboxStatus.DONE, "posted", None
     return Outcome(str(claim.outbox_id), "posted")
 
@@ -236,7 +243,16 @@ def _latest_rows(session: Session, document_ids: Sequence[uuid.UUID]) -> dict[uu
 
 def _state(document: Document, outbox: Outbox | None, paused: str | None, now: datetime) -> Sending:
     as_expense = outbox is not None and outbox.sent_as is ExpensesSentAs.EXPENSE
-    return replace(_where(document, outbox, paused, now), as_expense=as_expense)
+    sending = replace(_where(document, outbox, paused, now), as_expense=as_expense)
+    if sending.state == "posted" and outbox is not None:
+        return replace(sending, arrived_as=_arrived_as(outbox))
+    return sending
+
+
+def _arrived_as(outbox: Outbox) -> Arrival | None:
+    """How the posted document arrived there; None for one posted before decision 114."""
+    value = (outbox.progress or {}).get(ARRIVED_AS)
+    return Arrival(value) if value in {a.value for a in Arrival} else None
 
 
 def _where(document: Document, outbox: Outbox | None, paused: str | None, now: datetime) -> Sending:

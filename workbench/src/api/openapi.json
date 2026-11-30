@@ -3307,6 +3307,22 @@
       "SendingOut": {
         "description": "Where an approved document is on its way to the accounting system (decision 69).",
         "properties": {
+          "arrived_as": {
+            "anyOf": [
+              {
+                "enum": [
+                  "draft",
+                  "awaiting_approval",
+                  "final"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrived As"
+          },
           "as_expense": {
             "title": "As Expense",
             "type": "boolean"
@@ -6579,7 +6595,7 @@
     },
     "/sharepoint/connect": {
       "get": {
-        "description": "Start Microsoft's sign-in; afterwards the admin returns to `back`.",
+        "description": "Start Microsoft's sign-in for the logged-in user; afterwards they return to `back`.",
         "operationId": "connect_sharepoint_connect_get",
         "parameters": [
           {
@@ -6625,6 +6641,7 @@
     },
     "/sharepoint/disconnect": {
       "post": {
+        "description": "Forget the logged-in user's own sign-in; other users' stay.",
         "operationId": "disconnect_sharepoint_disconnect_post",
         "responses": {
           "200": {
@@ -6646,7 +6663,7 @@
     },
     "/sharepoint/folder": {
       "get": {
-        "description": "What is in a folder (\"root\": the library itself).",
+        "description": "What is in a folder (\"root\": the library itself), as the logged-in user sees it.",
         "operationId": "get_folder_sharepoint_folder_get",
         "parameters": [
           {
@@ -6699,7 +6716,7 @@
     },
     "/sharepoint/link": {
       "get": {
-        "description": "The folder a pasted SharePoint address leads to.",
+        "description": "The folder a pasted SharePoint address leads to, if the logged-in user may open it.",
         "operationId": "get_link_sharepoint_link_get",
         "parameters": [
           {
@@ -6742,7 +6759,7 @@
     },
     "/sharepoint/sites": {
       "get": {
-        "description": "The sites the connected account can open.",
+        "description": "The sites the logged-in user's own account can open.",
         "operationId": "get_sites_sharepoint_sites_get",
         "responses": {
           "200": {
@@ -6814,6 +6831,7 @@
     },
     "/sharepoint/status": {
       "get": {
+        "description": "The logged-in user's own SharePoint sign-in.",
         "operationId": "get_status_sharepoint_status_get",
         "responses": {
           "200": {

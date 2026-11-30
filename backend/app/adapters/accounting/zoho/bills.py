@@ -4,13 +4,19 @@
     checked  not already in Zoho: our reference (a retry finds its own bill), or this vendor's
              bill number (a duplicate goes back to review)
     create_sent  saved right before the create request: the bill may exist from now on
-    bill     created (Zoho makes it a draft), our outbox key as its reference number
+    bill     created as a draft, our outbox key as its reference number
     cleared  the same bill sent again with no reference number (Order Number): our key is not
              left for the accountants (decision 100)
     submitted  submitted for approval: Pending Approval, never final (as rule 13 for Xero);
              an organisation without bill approvals keeps it as a draft
+    arrived  its status in Zoho, read once: what someone there still has to do (decision 114)
     attached the original file on the bill; if Zoho will not take it, the bill stays
     noted    a comment: created by automation, who approved it
+
+Never Open by surprise (decision 114): every create and edit says `is_draft`, or Zoho makes the
+bill Open at once in an organisation without bill approvals (tested: an edit without it opens a
+draft). Zoho's API reference does not list `is_draft` for bills, so the status is read back and
+shown, never assumed: if Zoho ever ignores it, the accountant sees at once that it is final.
 
 Zoho has no idempotency key: our key is the reference number from the create until the bill's ID
 is saved, and searched before every create, so a crash after the create finds the bill instead of
@@ -24,6 +30,7 @@ from typing import Any
 
 from app.adapters.accounting.base import (
     CREATE_SENT,
+    Arrival,
     Posted,
     PostingAccessDenied,
     PostingBill,
@@ -36,6 +43,10 @@ from app.adapters.accounting.zoho.vendors import create_vendor, find_vendor
 from app.domain.enums import AmountType
 
 PENDING_APPROVAL = "pending_approval"
+DRAFT = "draft"
+# Zoho's bill status -> what it means for the accountant; any other status (open, overdue,
+# paid, ...) is final there.
+ARRIVALS = {DRAFT: Arrival.DRAFT, PENDING_APPROVAL: Arrival.AWAITING_APPROVAL}
 FROM_TERMS = "payment terms in Zoho Books"
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 ATTACHABLE = {"application/pdf", "image/jpeg", "image/png", "image/gif", "image/bmp"}
@@ -88,6 +99,10 @@ def post_bill(
         if "submitted" not in progress:
             progress["submitted"] = _submit(zoho, progress["bill_id"])
             save("submitted")
+        if "arrived" not in progress:  # read once: a later retry never sees the accountant's Open
+            bill_now = zoho.get(f"bills/{progress['bill_id']}")["bill"]
+            progress["arrived"] = str(bill_now.get("status") or "")
+            save("arrived")
         if "attached" not in progress:
             progress["attached"] = _attach(zoho, bill, progress["bill_id"])
             save("attached")
@@ -111,7 +126,14 @@ def post_bill(
         contact_created=bool(progress["contact_created"]),
         due_date_from="document" if bill.due_date else FROM_TERMS,
         attached=bool(progress["attached"]),
+        arrived_as=arrival(progress["arrived"]),
     )
+
+
+def arrival(status: str) -> Arrival:
+    """What a bill's status in Zoho means for the accountant; anything unknown counts as final,
+    so it is never shown as waiting when it may not be."""
+    return ARRIVALS.get(status, Arrival.FINAL)
 
 
 def _ours(zoho: ZohoClient, key: str) -> str | None:
@@ -185,6 +207,8 @@ def _bill(
         "bill_number": bill.invoice_number,
         "reference_number": reference,
         "is_inclusive_tax": bill.amount_type is AmountType.INCLUSIVE,
+        # On the create and on every edit: without it Zoho makes the bill Open (decision 114).
+        "is_draft": True,
         "line_items": lines,
     }
     optional = {
@@ -196,7 +220,8 @@ def _bill(
 
 
 def _submit(zoho: ZohoClient, bill_id: str) -> bool:
-    """Submit for approval; False = left as a draft (the organisation has no bill approvals)."""
+    """Submit for approval; False = not submitted (Zoho refused: the organisation has no bill
+    approvals, and the bill stays a draft)."""
     if zoho.get(f"bills/{bill_id}")["bill"].get("status") == PENDING_APPROVAL:
         return True  # a retry: already submitted
     try:
@@ -231,8 +256,11 @@ def _note(bill: PostingBill, progress: MutableMapping[str, Any]) -> str:
     note = bill.note
     if not bill.due_date:
         note += f" No due date was printed: it was set from the {FROM_TERMS}."
-    if not progress["submitted"]:
-        note += " Left as a draft: bill approvals are off in this organisation."
+    arrived = arrival(progress["arrived"])
+    if arrived is Arrival.DRAFT:
+        note += " Sent as a draft: check it, then Mark as Open."
+    elif arrived is Arrival.FINAL:
+        note += " Zoho Books made it Open at once, not a draft: check it now."
     if bill.attachment and not progress["attached"]:
         note += " The original file could not be attached: it is in Missan's folders."
     if not progress.get("cleared", True):

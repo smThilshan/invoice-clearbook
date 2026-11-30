@@ -1038,7 +1038,7 @@ export interface paths {
         };
         /**
          * Connect
-         * @description Start Microsoft's sign-in; afterwards the admin returns to `back`.
+         * @description Start Microsoft's sign-in for the logged-in user; afterwards they return to `back`.
          */
         get: operations["connect_sharepoint_connect_get"];
         put?: never;
@@ -1058,7 +1058,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Disconnect */
+        /**
+         * Disconnect
+         * @description Forget the logged-in user's own sign-in; other users' stay.
+         */
         post: operations["disconnect_sharepoint_disconnect_post"];
         delete?: never;
         options?: never;
@@ -1075,7 +1078,7 @@ export interface paths {
         };
         /**
          * Get Folder
-         * @description What is in a folder ("root": the library itself).
+         * @description What is in a folder ("root": the library itself), as the logged-in user sees it.
          */
         get: operations["get_folder_sharepoint_folder_get"];
         put?: never;
@@ -1095,7 +1098,7 @@ export interface paths {
         };
         /**
          * Get Link
-         * @description The folder a pasted SharePoint address leads to.
+         * @description The folder a pasted SharePoint address leads to, if the logged-in user may open it.
          */
         get: operations["get_link_sharepoint_link_get"];
         put?: never;
@@ -1115,7 +1118,7 @@ export interface paths {
         };
         /**
          * Get Sites
-         * @description The sites the connected account can open.
+         * @description The sites the logged-in user's own account can open.
          */
         get: operations["get_sites_sharepoint_sites_get"];
         put?: never;
@@ -1150,7 +1153,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Status */
+        /**
+         * Get Status
+         * @description The logged-in user's own SharePoint sign-in.
+         */
         get: operations["get_status_sharepoint_status_get"];
         put?: never;
         post?: never;
@@ -2263,6 +2269,8 @@ export interface components {
          * @description Where an approved document is on its way to the accounting system (decision 69).
          */
         SendingOut: {
+            /** Arrived As */
+            arrived_as?: ("draft" | "awaiting_approval" | "final") | null;
             /** As Expense */
             as_expense: boolean;
             /** Can Send Back */

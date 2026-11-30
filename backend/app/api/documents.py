@@ -72,6 +72,8 @@ class SendingOut(BaseModel):
     next_try_at: datetime | None
     can_send_back: bool  # failed before the create request was sent
     as_expense: bool  # sent as an expense, final there (decision 89)
+    # Posted: how it arrived there (decision 114); None = posted before this was recorded.
+    arrived_as: Literal["draft", "awaiting_approval", "final"] | None = None
 
 
 class DocumentSummary(BaseModel):

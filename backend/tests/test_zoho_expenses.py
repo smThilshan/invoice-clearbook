@@ -13,6 +13,7 @@ import pytest
 
 from app.adapters.accounting.base import (
     CREATE_SENT,
+    Arrival,
     Attachment,
     PostingAccessDenied,
     PostingExpense,
@@ -150,6 +151,7 @@ def test_an_expense_goes_paid_through_its_account_with_its_receipt() -> None:
     receipt = next(r for r in zoho.requests if r.url.path.endswith("/receipt"))
     assert b'name="receipt"' in receipt.content  # Zoho's field name for it
     assert (posted.external_id, posted.total, posted.attached) == ("4800", Decimal("210.5"), True)
+    assert posted.arrived_as is Arrival.FINAL  # Zoho has no draft for expenses
     assert (posted.contact_external_id, posted.contact_created) == ("4610", True)
 
 

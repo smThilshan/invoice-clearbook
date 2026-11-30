@@ -29,6 +29,7 @@ from typing import Any
 
 from app.adapters.accounting.base import (
     CREATE_SENT,
+    Arrival,
     Posted,
     PostingExpense,
     PostingLine,
@@ -100,6 +101,7 @@ def post_expense(
         contact_external_id=progress["contact_id"],
         contact_created=bool(progress["contact_created"]),
         attached=bool(progress["attached"]),
+        arrived_as=Arrival.FINAL,  # an expense is final there once created (decision 89)
     )
 
 

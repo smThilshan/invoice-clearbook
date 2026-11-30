@@ -34,6 +34,7 @@ import {
   QUEUE_LABELS,
   TYPE_LABELS,
 } from '@/lib/labels'
+import { arrivalNote } from '@/lib/arrival'
 import { lastClient, lastFolder, rememberFolder } from '@/lib/remember'
 import { useDebounced } from '@/lib/useDebounced'
 import type { ReviewContext } from '@/lib/reviewList'
@@ -595,11 +596,12 @@ const SENDING_LABELS: Record<string, string> = {
 function SendingCell({ document, system }: { document: DocumentSummary; system: string }) {
   const sending = document.sending
   if (!sending) return null
+  const arrived = sending.state === 'posted' ? arrivalNote(sending, system) : undefined
   const tone =
     sending.state === 'failed' || sending.state === 'paused'
       ? 'text-destructive'
-      : sending.state === 'posted'
-        ? 'text-success'
+      : arrived
+        ? arrived.tone
         : 'text-warning'
   return (
     <span className="flex flex-col text-xs leading-5">
@@ -607,6 +609,7 @@ function SendingCell({ document, system }: { document: DocumentSummary; system: 
         {SENDING_LABELS[sending.state]}
         {sending.state === 'retrying' && sending.next_try_at ? ` at ${formatDateTime(sending.next_try_at)}` : ''}
       </span>
+      {arrived?.short && <span className={arrived.tone}>{arrived.short}</span>}
       {sending.state === 'held' && <SendOrUndo document={document} system={system} />}
       {sending.reason && sending.state !== 'posted' && (
         <span className="truncate text-muted-foreground" title={sending.reason}>

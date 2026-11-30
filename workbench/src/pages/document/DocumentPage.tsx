@@ -65,6 +65,7 @@ import {
   type ReviewContext,
   reviewContext,
 } from "@/lib/reviewList";
+import { arrivalNote } from "@/lib/arrival";
 import { formatDuration, workMs } from "@/lib/timings";
 import { usePageTitle } from "@/lib/usePageTitle";
 
@@ -428,13 +429,10 @@ function sendingText(sending: Sending, system: string): [string, ReactNode] {
       "text-warning",
       `Approved, waiting for Send: it goes to ${system} when someone sends it from the review queue (Approved, not sent).`,
     ];
-  if (sending.state === "posted")
-    return [
-      "text-success",
-      sending.as_expense
-        ? `Posted to ${system} as an expense.`
-        : `Posted to ${system}, waiting for approval there.`,
-    ];
+  if (sending.state === "posted") {
+    const note = arrivalNote(sending, system);
+    return [note.tone, note.long];
+  }
   if (sending.state === "paused") {
     return [
       "text-destructive",

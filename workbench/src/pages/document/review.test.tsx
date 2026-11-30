@@ -794,7 +794,8 @@ describe('review screen', () => {
       '/clients/cafe/accounting': { provider_name: 'Xero' },
       [`/documents/${ID}`]: detail({
         status: 'POSTED',
-        sending: { state: 'posted', reason: null, next_try_at: null, can_send_back: false, as_expense: false },
+        sending: { state: 'posted', reason: null, next_try_at: null, can_send_back: false, as_expense: false,
+                   arrived_as: 'awaiting_approval' },
         external_url: 'https://go.xero.com/AccountsPayable/View.aspx?InvoiceID=bill-1',
       }),
     })  // prettier-ignore
@@ -805,6 +806,29 @@ describe('review screen', () => {
     expect(within(status).getByRole('link', { name: 'Open in Xero' })).toHaveAttribute(
       'href', 'https://go.xero.com/AccountsPayable/View.aspx?InvoiceID=bill-1',
     )  // prettier-ignore
+  })
+
+  it.each([
+    ['draft', 'Posted to Zoho Books as a draft: check it there, then Mark as Open.', 'text-success'],
+    ['final', 'Posted to Zoho Books as final, not as a draft: it is already in the books there. Check it in Zoho Books now.', 'text-warning'],
+    [null, 'Posted to Zoho Books.', 'text-success'],
+  ] as const)('says how a posted bill arrived there: %s (decision 114)', async (arrived, text, tone) => {
+    const api = mockApi({
+      '/health/ready': READY, '/clients': [], '/clients/cafe/coding-options': OPTIONS,
+      '/clients/cafe/accounting': { provider_name: 'Zoho Books' },
+      [`/documents/${ID}`]: detail({
+        status: 'POSTED',
+        sending: { state: 'posted', reason: null, next_try_at: null, can_send_back: false, as_expense: false,
+                   arrived_as: arrived },
+        external_url: 'https://books.zoho.ae/app/905001#/bills/4700',
+      }),
+    })  // prettier-ignore
+    await open(api)
+
+    const status = screen.getByRole('status', { name: 'Sending' })
+    await waitFor(() => expect(status).toHaveTextContent(text))
+    expect(status.outerHTML).toContain(tone)  // amber when it is already final there
+    if (tone === 'text-success') expect(status.outerHTML).not.toContain('text-warning')
   })
 
   it('says a posted expense went as an expense, and links to it there (decision 89)', async () => {

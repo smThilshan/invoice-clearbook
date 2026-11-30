@@ -19,7 +19,13 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from app.adapters.accounting.base import CREATE_SENT, Posted, PostingBill, PostingRefused
+from app.adapters.accounting.base import (
+    CREATE_SENT,
+    Arrival,
+    Posted,
+    PostingBill,
+    PostingRefused,
+)
 from app.adapters.accounting.xero.client import XeroApiError, XeroClient
 from app.adapters.accounting.xero.contacts import create_contact, find_contact
 from app.adapters.accounting.xero.documents import attach, is_gone, posting_error
@@ -96,6 +102,7 @@ def post_bill(
         contact_created=bool(progress["contact_created"]),
         due_date_from=progress["due_date_from"],
         attached=bool(progress["attached"]),
+        arrived_as=Arrival.AWAITING_APPROVAL,  # always sent SUBMITTED (rule 13)
     )
 
 

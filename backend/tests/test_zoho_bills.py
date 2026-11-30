@@ -1,5 +1,6 @@
 """Posting a bill to Zoho Books (decision 74): the sub-steps, what is sent, resuming, refusals.
-The fake answers as the Zoho trial did (2026-11-04). All values are made up."""
+The fake answers as the Zoho trial did (2026-11-04), and with bill approvals on or off as Missan
+Test did (2026-11-28, decision 114). All values are made up."""
 
 import json
 from collections.abc import Callable
@@ -13,6 +14,7 @@ import pytest
 
 from app.adapters.accounting.base import (
     CREATE_SENT,
+    Arrival,
     Attachment,
     PostingAccessDenied,
     PostingBill,
@@ -20,6 +22,7 @@ from app.adapters.accounting.base import (
     PostingRefused,
     PostingUnavailable,
 )
+from app.adapters.accounting.zoho.bills import arrival
 from app.adapters.accounting.zoho.books import ZohoBooks
 from app.adapters.accounting.zoho.links import bill_url
 from app.adapters.accounting.zoho.master_data import NO_VAT
@@ -51,10 +54,23 @@ def ok(**body: Any) -> httpx.Response:
 
 
 class FakeZoho:
-    """Answers like Zoho Books; `override` can answer a request differently."""
+    """Answers like Zoho Books; `override` can answer a request differently.
 
-    def __init__(self, vendors: list[dict[str, Any]] | None = None) -> None:
+    `approvals`: the organisation has bill approvals (Missan Test) or not (ROAST, Cha Cha Chai).
+    Without them, Zoho makes a bill Open at once unless the create says `is_draft`, and an edit
+    without it opens a draft; submitting is refused. `honours_draft=False`: Zoho one day ignores
+    `is_draft` (it is not in its API reference)."""
+
+    def __init__(
+        self,
+        vendors: list[dict[str, Any]] | None = None,
+        *,
+        approvals: bool = True,
+        honours_draft: bool = True,
+    ) -> None:
         self.vendors = vendors or []  # each with contact_id, contact_name, tax_reg_no
+        self.approvals = approvals
+        self.honours_draft = honours_draft
         self.bills: list[dict[str, Any]] = []
         self.comments: list[str] = []
         self.requests: list[httpx.Request] = []
@@ -103,15 +119,28 @@ class FakeZoho:
             found = [b for b in self.bills if all(b.get(k) == params[k] for k in asked)]
             return ok(bills=found)
         if path == "bills":
-            bill = {"bill_id": f"470{len(self.bills)}", "status": "draft", "total": "47.04",
-                    "documents": [], **json.loads(request.content)}  # fmt: skip
+            body = json.loads(request.content)
+            status = "draft" if self.approvals or self._draft(body) else "open"
+            bill = {"bill_id": f"470{len(self.bills)}", "status": status, "total": "47.04",
+                    "documents": [], **body}  # fmt: skip
             self.bills.append(bill)
             return httpx.Response(201, json={"code": 0, "bill": bill})
         bill = next(b for b in self.bills if path.split("/")[1] == b["bill_id"])
         if request.method == "PUT":
-            bill.update(json.loads(request.content))  # Zoho replaces what is sent
+            body = json.loads(request.content)
+            if not self.approvals and bill["status"] == "draft" and not self._draft(body):
+                bill["status"] = "open"  # as Zoho did: the edit opened the draft
+            bill.update({k: v for k, v in body.items() if k != "status"})  # replaces what is sent
             return ok(bill=bill)
         if path.endswith("/submit"):
+            if not self.approvals:
+                return httpx.Response(400, json={"code": 1001, "message": (
+                    "You don't need to submit this bill for approval as Approvals isn't "
+                    "configured for the Bill module.")})  # fmt: skip
+            if bill["status"] != "draft":
+                return httpx.Response(
+                    400, json={"code": 1001, "message": "You cannot submit Open Bill."}
+                )
             bill["status"] = "pending_approval"
             return ok()
         if path.endswith("/attachment"):
@@ -121,6 +150,9 @@ class FakeZoho:
             self.comments.append(json.loads(request.content)["description"])
             return ok()
         return ok(bill=bill)
+
+    def _draft(self, body: dict[str, Any]) -> bool:
+        return self.honours_draft and body.get("is_draft") is True
 
 
 def send(zoho: FakeZoho, bill: PostingBill = BILL, progress: dict[str, Any] | None = None) -> Any:
@@ -139,7 +171,7 @@ def test_a_new_supplier_is_created_and_the_bill_submitted_for_approval() -> None
     [body] = zoho.posted("bills")
     assert body == {
         "vendor_id": "4610", "bill_number": "INV-1", "reference_number": KEY,
-        "is_inclusive_tax": False, "date": "2026-05-04",
+        "is_inclusive_tax": False, "is_draft": True, "date": "2026-05-04",
         "line_items": [
             {"account_id": "4600400", "rate": 12.345, "quantity": 3,
              "description": "Coffee beans", "tax_id": "46001"},
@@ -147,6 +179,7 @@ def test_a_new_supplier_is_created_and_the_bill_submitted_for_approval() -> None
         ],
     }  # fmt: skip
     assert zoho.bills[0]["status"] == "pending_approval"
+    assert posted.arrived_as is Arrival.AWAITING_APPROVAL
     assert (posted.external_id, posted.total, posted.contact_created) == (
         "4700", Decimal("47.04"), True)  # fmt: skip
     assert (posted.attached, posted.due_date_from) == (True, "payment terms in Zoho Books")
@@ -234,18 +267,72 @@ def test_finished_sub_steps_are_not_done_again() -> None:
     assert len(zoho.bills) == 1
 
 
-def test_without_bill_approvals_the_bill_stays_a_draft_and_says_so() -> None:
-    zoho = FakeZoho()
-    zoho.override = lambda r: (
-        httpx.Response(400, json={"code": 1001, "message": "Approval is not enabled"})
-        if r.url.path.endswith("/submit")
-        else None
-    )
+def test_without_bill_approvals_the_bill_arrives_as_a_draft_and_says_so() -> None:
+    zoho = FakeZoho(approvals=False)  # as ROAST and Cha Cha Chai (decision 114)
+
+    posted = send(zoho, replace(BILL, attachment=PDF))
+
+    assert zoho.bills[0]["status"] == "draft"  # through the edit, the attachment and the note
+    assert posted.arrived_as is Arrival.DRAFT
+    assert zoho.comments[0].endswith(" Sent as a draft: check it, then Mark as Open.")
+
+
+def test_every_create_and_edit_says_draft_or_zoho_opens_the_bill() -> None:
+    zoho = FakeZoho(approvals=False)
 
     send(zoho)
 
-    assert zoho.bills[0]["status"] == "draft"
-    assert "Left as a draft" in zoho.comments[0]
+    [created] = zoho.posted("bills")
+    [edited] = zoho.put("bills/4700")
+    assert created["is_draft"] is True and edited["is_draft"] is True
+
+
+def test_a_bill_zoho_makes_open_anyway_is_reported_final_never_hidden() -> None:
+    zoho = FakeZoho(approvals=False, honours_draft=False)
+
+    posted = send(zoho)
+
+    assert zoho.bills[0]["status"] == "open"
+    assert posted.arrived_as is Arrival.FINAL  # the accountant sees "Open in Zoho" at once
+    assert zoho.comments[0].endswith(" Zoho Books made it Open at once, not a draft: check it now.")
+
+
+def test_how_the_bill_arrived_is_read_once_never_from_what_the_accountant_did_later() -> None:
+    zoho = FakeZoho(approvals=False)
+    progress: dict[str, Any] = {}
+    send(zoho, progress=progress)
+    zoho.bills[0]["status"] = "open"  # the accountant checked it and pressed Mark as Open
+    del progress["noted"]  # a crash before the note was saved: the posting resumes
+
+    posted = send(zoho, progress=progress)
+
+    assert posted.arrived_as is Arrival.DRAFT
+    submits = [r for r in zoho.requests if r.url.path.endswith("/submit")]
+    assert len(submits) == 1  # tried once, on the first attempt: never again
+
+
+def test_a_crash_before_the_arrival_was_saved_reads_it_on_the_resume() -> None:
+    zoho = FakeZoho()
+    progress: dict[str, Any] = {}
+    send(zoho, progress=progress)
+    for step in ("arrived", "attached", "noted"):
+        del progress[step]
+
+    posted = send(zoho, progress=progress)
+
+    assert posted.arrived_as is Arrival.AWAITING_APPROVAL
+
+
+@pytest.mark.parametrize(
+    ("status", "arrived"),
+    [("draft", Arrival.DRAFT), ("pending_approval", Arrival.AWAITING_APPROVAL),
+     ("open", Arrival.FINAL), ("overdue", Arrival.FINAL), ("paid", Arrival.FINAL),
+     ("", Arrival.FINAL), ("something_new", Arrival.FINAL)],
+)  # fmt: skip
+def test_any_status_but_draft_or_pending_approval_counts_as_final(
+    status: str, arrived: Arrival
+) -> None:
+    assert arrival(status) is arrived
 
 
 def test_a_file_zoho_cannot_take_leaves_the_bill_and_says_so() -> None:

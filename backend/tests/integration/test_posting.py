@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.adapters.accounting.base import (
     PAYS,
     AccessRevoked,
+    Arrival,
     ConnectorError,
     Posted,
     PostingAccessDenied,
@@ -67,6 +68,7 @@ class FakePosting:
         self.gone: bool | Exception = True  # what is_deleted answers
         self.asked: list[str] = []
         self.asked_expense: list[bool] = []
+        self.arrived_as: Arrival | None = None  # how the system says it arrived (decision 114)
 
     def system(self, token: str, tenant_id: str) -> "FakePosting":
         assert (token, tenant_id) == ("access-1", "t2")
@@ -86,7 +88,10 @@ class FakePosting:
         save("contact")
         if self.outcome:
             raise self.outcome
-        return Posted("xero-bill-1", Decimal("1050.00"), progress["contact_id"], True)
+        return Posted(
+            "xero-bill-1", Decimal("1050.00"), progress["contact_id"], True,
+            arrived_as=self.arrived_as,
+        )  # fmt: skip
 
     def post_expense(
         self,
@@ -625,7 +630,8 @@ def test_the_review_screen_tries_again_or_sends_back_through_the_api(
         not_failed = api.post(f"/documents/{sent_create.id}/send-again")
 
     assert failed == {"state": "failed", "reason": "unexpected error (RuntimeError)",
-                      "next_try_at": None, "can_send_back": False, "as_expense": False}  # fmt: skip
+                      "next_try_at": None, "can_send_back": False, "as_expense": False,
+                      "arrived_as": None}  # fmt: skip
     assert refused.status_code == 409 and "use Try again" in refused.json()["detail"]
     assert again.status_code == 200 and again.json()["sending"]["state"] == "waiting"
     assert len(asked) == 1  # the worker was asked to send that row
@@ -706,6 +712,7 @@ def test_posted_rows_link_to_the_bill_in_xero_through_the_api(
 
     [row] = posted["documents"]
     assert row["sending"]["state"] == "posted"
+    assert row["sending"]["arrived_as"] is None  # the fake did not say how it arrived
     assert row["external_url"].startswith(
         "https://go.xero.com/organisationlogin/default.aspx?shortcode=%21aB1cD"
     )
@@ -1011,3 +1018,69 @@ def test_no_outlet_or_a_closed_one_goes_back_without_calling_the_system(
     assert xero.bills == []
     session.refresh(doc)
     assert (doc.status, doc.failure_reason) == (S.IN_REVIEW, f"Not sent to Xero: {reason}")
+
+
+@pytest.mark.parametrize("arrived", list(Arrival))
+def test_how_a_posted_bill_arrived_is_kept_and_shown(
+    session: Session, xero: FakePosting, arrived: Arrival
+) -> None:
+    doc, outbox = approved(session)
+    xero.arrived_as = arrived
+
+    send(session, xero)
+
+    session.refresh(outbox)
+    assert outbox.progress == {"contact_id": "xero-contact", "arrived_as": arrived.value}
+    posted = session.scalars(
+        select(AuditLog).where(AuditLog.document_id == doc.id, AuditLog.to_status == S.POSTED)
+    ).one()
+    assert posted.details["arrived_as"] == arrived.value
+    sending = posting.sending_of(session, doc)
+    assert sending is not None and (sending.state, sending.arrived_as) == ("posted", arrived)
+    assert posting.sending_states(session, [doc])[doc.id] == sending  # the queue says the same
+
+
+def test_a_bill_posted_before_arrivals_were_kept_claims_nothing(
+    session: Session, xero: FakePosting
+) -> None:
+    doc, _ = approved(session)
+    send(session, xero)  # the system did not say: as every row posted before decision 114
+
+    sending = posting.sending_of(session, doc)
+
+    assert sending is not None and (sending.state, sending.arrived_as) == ("posted", None)
+
+
+def test_an_unknown_arrival_in_an_old_row_is_not_trusted(
+    session: Session, xero: FakePosting
+) -> None:
+    doc, outbox = approved(session)
+    send(session, xero)
+    outbox.progress = {**(outbox.progress or {}), "arrived_as": "something_else"}
+    session.flush()
+
+    sending = posting.sending_of(session, doc)
+
+    assert sending is not None and sending.arrived_as is None
+
+
+def test_the_document_api_says_how_it_arrived(session: Session, xero: FakePosting) -> None:
+    from fastapi.testclient import TestClient
+
+    from app.core.config import get_settings
+    from app.core.db import get_session
+    from app.main import create_app
+
+    doc, _ = approved(session)
+    xero.arrived_as = Arrival.DRAFT
+    send(session, xero)
+    app = create_app(SETTINGS)
+    log_in(app)
+    app.dependency_overrides[get_session] = lambda: session
+    app.dependency_overrides[get_settings] = lambda: SETTINGS
+    with TestClient(app) as api:
+        detail = api.get(f"/documents/{doc.id}").json()
+        listed = api.get("/documents", params={"client_id": CLIENT, "sending": "posted"}).json()
+
+    assert detail["sending"]["arrived_as"] == "draft"
+    assert [row["sending"]["arrived_as"] for row in listed["documents"]] == ["draft"]
