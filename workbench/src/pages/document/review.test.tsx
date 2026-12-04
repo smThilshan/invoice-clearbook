@@ -75,6 +75,9 @@ function detail(changes: Partial<DocumentDetail> = {}): DocumentDetail {
     cleaned_descriptions: 0,
     repaired_unit_prices: 0,
     cleared_vat: null,
+    history: [],
+    approved_by: null,
+    sent_by: null,
     sending: null,
     updated_at: '2026-10-21T08:01:00Z',
     corrections: [],
@@ -829,6 +832,50 @@ describe('review screen', () => {
     await waitFor(() => expect(status).toHaveTextContent(text))
     expect(status.outerHTML).toContain(tone)  // amber when it is already final there
     if (tone === 'text-success') expect(status.outerHTML).not.toContain('text-warning')
+  })
+
+  it('shows who did what, oldest first, closed with who approved and sent it (decision 115)', async () => {
+    const api = mockApi({
+      '/health/ready': READY, '/clients': [], '/clients/cafe/coding-options': OPTIONS,
+      '/clients/cafe/accounting': { provider_name: 'Zoho Books' },
+      [`/documents/${ID}`]: detail({
+        status: 'POSTED',
+        sending: { state: 'posted', reason: null, next_try_at: null, can_send_back: false, as_expense: false,
+                   arrived_as: 'draft' },
+        approved_by: 'Ira', sent_by: 'Eva',
+        history: [
+          { at: '2026-12-02T12:45:00', event: 'run_started', by: 'Eva', reason: null, arrived_as: null },
+          { at: '2026-12-02T12:47:00', event: 'read', by: null, reason: null, arrived_as: null },
+          { at: '2026-12-03T15:38:00', event: 'rejected', by: 'Ira', reason: 'DUPLICATE', arrived_as: null },
+          { at: '2026-12-03T15:40:00', event: 'brought_back', by: 'Ira', reason: 'brought back', arrived_as: null },
+          { at: '2026-12-03T15:43:00', event: 'approved', by: 'Ira', reason: null, arrived_as: null },
+          { at: '2026-12-03T15:44:00', event: 'sent', by: 'Eva', reason: null, arrived_as: null },
+          { at: '2026-12-03T15:44:30', event: 'posted', by: null, reason: null, arrived_as: 'draft' },
+        ],
+      }),
+    })  // prettier-ignore
+    const user = userEvent.setup()
+    await open(api)
+
+    const summary = await screen.findByText('History')
+    expect(summary.closest('summary')).toHaveTextContent('History: approved by Ira, sent by Eva')
+    await user.click(summary)
+    const steps = within(screen.getByRole('list', { name: 'History' })).getAllByRole('listitem')
+    expect(steps.map((s) => s.textContent)).toEqual([
+      '2 Dec 2026 12:45Run started by Eva',
+      '2 Dec 2026 12:47Read and checked by Clearbook',
+      '3 Dec 2026 15:38Rejected by Ira: a duplicate',
+      '3 Dec 2026 15:40Brought back from Rejected by Ira',
+      '3 Dec 2026 15:43Approved by Ira',
+      '3 Dec 2026 15:44Sent to Zoho Books by Eva',
+      '3 Dec 2026 15:44Posted to Zoho Books by Clearbook, as a draft',
+    ])
+  })
+
+  it('shows no history box when there is no history', async () => {
+    await open(backend(detail()))
+    await screen.findByRole('heading', { level: 1 })
+    expect(screen.queryByText('History')).not.toBeInTheDocument()
   })
 
   it('says a posted expense went as an expense, and links to it there (decision 89)', async () => {

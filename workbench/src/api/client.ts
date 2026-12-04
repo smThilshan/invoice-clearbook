@@ -67,6 +67,7 @@ export type ValueKind = Schemas['ValueKind']
 export type Place = Schemas['Place']
 export type Located = Schemas['Located']
 export type Sending = Schemas['SendingOut']
+export type HistoryEntry = Schemas['HistoryEntryOut']
 export type SendingList = Schemas['SendingList']
 
 export interface QueueQuery {

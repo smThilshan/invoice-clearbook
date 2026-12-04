@@ -69,6 +69,7 @@ import { arrivalNote } from "@/lib/arrival";
 import { formatDuration, workMs } from "@/lib/timings";
 import { usePageTitle } from "@/lib/usePageTitle";
 
+import { DocumentHistory } from "./DocumentHistory";
 import { FIELD_LABELS, toInvoiceInput } from "./formModel";
 import { type Highlight, PageViewer } from "./PageViewer";
 import { RejectDialog } from "./RejectDialog";
@@ -225,6 +226,7 @@ export function DocumentPage() {
       {doc.sending && doc.sending.state !== "failed" && (
         <SendingStatus document={doc} />
       )}
+      <History document={doc} />
       {save.isSuccess && !save.isPending && (
         <p role="status" className="text-sm text-muted-foreground">
           Saved and checked again
@@ -352,6 +354,14 @@ function finalNote(
   if (!expensesTo || doc.invoice?.document_type !== "RECEIPT") return undefined;
   const account = options?.paid_through.find((a) => a.code === doc.invoice?.paid_through);
   return `Final in ${expensesTo} once approved${account ? `: paid through ${account.label}` : ""}.`;
+}
+
+/** Who did what, and when (decision 115), in the accounting system's own name. */
+function History({ document }: { document: DocumentDetail }) {
+  const system =
+    useAccounting(document.client_id, false).data?.provider_name ??
+    "the accounting system";
+  return <DocumentHistory document={document} system={system} />;
 }
 
 /**

@@ -35,6 +35,7 @@ import {
   TYPE_LABELS,
 } from '@/lib/labels'
 import { arrivalNote } from '@/lib/arrival'
+import { whoText } from '@/lib/history'
 import { lastClient, lastFolder, rememberFolder } from '@/lib/remember'
 import { useDebounced } from '@/lib/useDebounced'
 import type { ReviewContext } from '@/lib/reviewList'
@@ -496,6 +497,7 @@ function DocumentTable({
             <TableHead className="hidden w-40 lg:table-cell">Number</TableHead>
             <TableHead className="w-28">Date</TableHead>
             <TableHead className="w-32 text-right">Total</TableHead>
+            {sendingList && <TableHead className="w-32">By</TableHead>}
             <TableHead className={sendingList ? 'w-56' : 'w-36'}>
               {sendingList ? 'Sending' : 'Issues'}
             </TableHead>
@@ -566,6 +568,15 @@ function DocumentTable({
                 <TableCell className="text-right tabular-nums">
                   {doc.total !== null ? `${doc.currency ?? ''} ${formatAmount(doc.total)}`.trim() : ''}
                 </TableCell>
+                {sendingList && (
+                  <TableCell className="text-xs leading-5">
+                    {whoText(doc.approved_by, doc.sent_by).map((line) => (
+                      <span key={line} className={cn('block', line.startsWith('sent by') && 'text-muted-foreground')}>
+                        {line}
+                      </span>
+                    ))}
+                  </TableCell>
+                )}
                 <TableCell>
                   {sendingList ? (
                     <SendingCell document={doc} system={system} />

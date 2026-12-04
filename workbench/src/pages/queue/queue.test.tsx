@@ -344,9 +344,11 @@ describe('approved documents (decision 70)', () => {
     documents: [
       doc('p1', { status: 'POSTED', sending: { state: 'posted', reason: null, next_try_at: null,
                   can_send_back: false, as_expense: false },
-                  external_url: 'https://go.xero.com/AccountsPayable/View.aspx?InvoiceID=bill-1' }),
+                  external_url: 'https://go.xero.com/AccountsPayable/View.aspx?InvoiceID=bill-1',
+                  approved_by: 'Ira', sent_by: 'Eva' }),
       doc('f1', { status: 'POSTING', sending: { state: 'failed', reason: 'made-up error',
-                  next_try_at: null, can_send_back: true, as_expense: false } }),
+                  next_try_at: null, can_send_back: true, as_expense: false },
+                  approved_by: 'Eva', sent_by: 'Eva' }),
     ],
   }  // prettier-ignore
 
@@ -374,6 +376,11 @@ describe('approved documents (decision 70)', () => {
     )  // prettier-ignore
     expect(failed).toHaveTextContent('Could not send')
     expect(failed).toHaveTextContent('made-up error')
+    // Who approved each one, and who sent it when that was someone else (decision 115)
+    expect(screen.getByRole('columnheader', { name: 'By' })).toBeInTheDocument()
+    expect(posted).toHaveTextContent('Irasent by Eva')
+    expect(failed).toHaveTextContent('Eva')
+    expect(failed).not.toHaveTextContent('sent by')
   })
 
   const REASON = 'Not sent to Xero: bill 108 from this supplier is already in Xero (submitted)'

@@ -38,7 +38,7 @@ from app.pipeline.no_vat import cleared_vat
 from app.pipeline.read import PageText, load_page_texts
 from app.pipeline.verify.locate import ValueKind, locate
 from app.pipeline.verify.step import working_copy
-from app.services import answer_key, approval, deletion, posting, review
+from app.services import answer_key, approval, deletion, history, posting, review
 from app.services.clients import get_client
 from app.services.corrections import corrections_of
 from app.services.pipeline import reextract_document, retry_document
@@ -76,6 +76,16 @@ class SendingOut(BaseModel):
     arrived_as: Literal["draft", "awaiting_approval", "final"] | None = None
 
 
+class HistoryEntryOut(BaseModel):
+    """One step in the document's history (decision 115)."""
+
+    at: datetime
+    event: history.Event
+    by: str | None  # the person's name; None = Clearbook itself
+    reason: str | None
+    arrived_as: Literal["draft", "awaiting_approval", "final"] | None  # posted: how (114)
+
+
 class DocumentSummary(BaseModel):
     document_id: uuid.UUID
     client_id: str
@@ -97,6 +107,8 @@ class DocumentSummary(BaseModel):
     sending: SendingOut | None  # None: not approved (yet or any more)
     external_url: str | None  # posted: the document in the accounting system's screens (70)
     not_sent: str | None  # back in review because the accounting system did not take it: why
+    approved_by: str | None = None  # the name of who approved it last (decision 115)
+    sent_by: str | None = None  # who pressed Send, when someone did
 
 
 class QueuePageOut(BaseModel):
@@ -135,6 +147,7 @@ class DocumentDetail(DocumentSummary):
     cleaned_descriptions: int  # item codes / "5 x" removed after extraction (decision 42)
     repaired_unit_prices: int  # unit prices worked out from line totals (decision 44)
     cleared_vat: str | None  # the VAT the model read on a document that is no tax invoice (52)
+    history: list[HistoryEntryOut]  # who did what, oldest first (decision 115)
 
 
 class DocumentUpdate(BaseModel):
@@ -558,18 +571,26 @@ def _summaries(session: Session, documents: Sequence[Document]) -> list[Document
     """A page of rows: the sending states and links are worked out for all of them at once."""
     states = posting.sending_states(session, documents)
     links = posting.document_links(session, PROVIDERS, documents)
+    who = history.who_did(session, documents)
     return [
         DocumentSummary(**_summary_fields(
-            document, working_copy(document), states.get(document.id), links.get(document.id)))
+            document, working_copy(document), states.get(document.id), links.get(document.id),
+            who.get(document.id)))
         for document in documents
     ]  # fmt: skip
 
 
 def _summary_fields(
-    document: Document, invoice: Invoice | None, sent: posting.Sending | None, link: str | None
+    document: Document,
+    invoice: Invoice | None,
+    sent: posting.Sending | None,
+    link: str | None,
+    who: history.Who | None,
 ) -> dict[str, Any]:
     errors, warnings, choices = review.issue_counts(document)
     return {
+        "approved_by": who.approved_by if who else None,
+        "sent_by": who.sent_by if who else None,
         "sending": SendingOut(**asdict(sent)) if sent else None,
         "external_url": link,
         "not_sent": (
@@ -601,7 +622,9 @@ def _detail(session: Session, document: Document) -> DocumentDetail:
     sent = posting.sending_of(session, document)
     link = posting.document_links(session, PROVIDERS, [document]).get(document.id)
     return DocumentDetail(
-        **_summary_fields(document, invoice, sent, link),
+        **_summary_fields(
+            document, invoice, sent, link, history.who_did(session, [document]).get(document.id)
+        ),
         source_path=document.source_path,
         mime_type=document.mime_type,
         folder_date=document.folder_date,
@@ -621,6 +644,7 @@ def _detail(session: Session, document: Document) -> DocumentDetail:
         cleaned_descriptions=cleaned_count(latest.raw_output, latest.data) if latest else 0,
         repaired_unit_prices=repaired_count(latest.raw_output, latest.data) if latest else 0,
         cleared_vat=cleared_vat(latest.raw_output, latest.data) if latest else None,
+        history=[HistoryEntryOut(**asdict(entry)) for entry in history.history(session, document)],
     )
 
 

@@ -643,6 +643,17 @@
       },
       "DocumentDetail": {
         "properties": {
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By"
+          },
           "choices": {
             "title": "Choices",
             "type": "integer"
@@ -770,6 +781,13 @@
             ],
             "title": "Folder Date"
           },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntryOut"
+            },
+            "title": "History",
+            "type": "array"
+          },
           "invoice": {
             "anyOf": [
               {
@@ -865,6 +883,17 @@
               }
             ]
           },
+          "sent_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent By"
+          },
           "source_path": {
             "title": "Source Path",
             "type": "string"
@@ -957,7 +986,8 @@
           "timings",
           "cleaned_descriptions",
           "repaired_unit_prices",
-          "cleared_vat"
+          "cleared_vat",
+          "history"
         ],
         "title": "DocumentDetail",
         "type": "object"
@@ -986,6 +1016,17 @@
       },
       "DocumentSummary": {
         "properties": {
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By"
+          },
           "choices": {
             "title": "Choices",
             "type": "integer"
@@ -1107,6 +1148,17 @@
               }
             ]
           },
+          "sent_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent By"
+          },
           "status": {
             "$ref": "#/components/schemas/DocumentStatus"
           },
@@ -1193,6 +1245,28 @@
         ],
         "title": "DocumentUpdate",
         "type": "object"
+      },
+      "Event": {
+        "enum": [
+          "run_started",
+          "read",
+          "read_failed",
+          "read_again",
+          "parked",
+          "unparked",
+          "approved",
+          "approval_undone",
+          "sent",
+          "posted",
+          "send_failed",
+          "sent_back",
+          "deleted_there",
+          "rejected",
+          "brought_back",
+          "other"
+        ],
+        "title": "Event",
+        "type": "string"
       },
       "ExpensesSentAs": {
         "description": "How a client's expenses (paid when bought, decision 88) are sent (decision 89).",
@@ -1476,6 +1550,66 @@
           "expires_at"
         ],
         "title": "HeldSignIn",
+        "type": "object"
+      },
+      "HistoryEntryOut": {
+        "description": "One step in the document's history (decision 115).",
+        "properties": {
+          "arrived_as": {
+            "anyOf": [
+              {
+                "enum": [
+                  "draft",
+                  "awaiting_approval",
+                  "final"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrived As"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "event": {
+            "$ref": "#/components/schemas/Event"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "at",
+          "event",
+          "by",
+          "reason",
+          "arrived_as"
+        ],
+        "title": "HistoryEntryOut",
         "type": "object"
       },
       "ImportCounts": {

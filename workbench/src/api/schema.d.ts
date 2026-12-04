@@ -1426,6 +1426,8 @@ export interface components {
         };
         /** DocumentDetail */
         DocumentDetail: {
+            /** Approved By */
+            approved_by?: string | null;
             /** Choices */
             choices: number;
             /** Cleaned Descriptions */
@@ -1467,6 +1469,8 @@ export interface components {
             folder: string;
             /** Folder Date */
             folder_date: string | null;
+            /** History */
+            history: components["schemas"]["HistoryEntryOut"][];
             invoice: components["schemas"]["Invoice-Output"] | null;
             /** Invoice Date */
             invoice_date: string | null;
@@ -1489,6 +1493,8 @@ export interface components {
              */
             run_id: string;
             sending: components["schemas"]["SendingOut"] | null;
+            /** Sent By */
+            sent_by?: string | null;
             /** Source Path */
             source_path: string;
             status: components["schemas"]["DocumentStatus"];
@@ -1515,6 +1521,8 @@ export interface components {
         DocumentStatus: "CAPTURED" | "READ" | "EXTRACTED" | "VERIFIED" | "IN_REVIEW" | "APPROVED" | "POSTING" | "POSTED" | "SYNCED" | "REJECTED" | "POST_ERROR" | "VOIDED" | "DUPLICATE" | "NON_POSTABLE" | "FAILED";
         /** DocumentSummary */
         DocumentSummary: {
+            /** Approved By */
+            approved_by?: string | null;
             /** Choices */
             choices: number;
             /** Client Id */
@@ -1553,6 +1561,8 @@ export interface components {
              */
             run_id: string;
             sending: components["schemas"]["SendingOut"] | null;
+            /** Sent By */
+            sent_by?: string | null;
             status: components["schemas"]["DocumentStatus"];
             /** Total */
             total: string | null;
@@ -1575,6 +1585,11 @@ export interface components {
             confirmed?: string[];
             invoice: components["schemas"]["Invoice-Input"];
         };
+        /**
+         * Event
+         * @enum {string}
+         */
+        Event: "run_started" | "read" | "read_failed" | "read_again" | "parked" | "unparked" | "approved" | "approval_undone" | "sent" | "posted" | "send_failed" | "sent_back" | "deleted_there" | "rejected" | "brought_back" | "other";
         /**
          * ExpensesSentAs
          * @description How a client's expenses (paid when bought, decision 88) are sent (decision 89).
@@ -1658,6 +1673,24 @@ export interface components {
             organisations: components["schemas"]["OrganisationChoice"][];
             /** Provider Name */
             provider_name: string;
+        };
+        /**
+         * HistoryEntryOut
+         * @description One step in the document's history (decision 115).
+         */
+        HistoryEntryOut: {
+            /** Arrived As */
+            arrived_as: ("draft" | "awaiting_approval" | "final") | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** By */
+            by: string | null;
+            event: components["schemas"]["Event"];
+            /** Reason */
+            reason: string | null;
         };
         /** ImportCounts */
         ImportCounts: {
